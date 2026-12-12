@@ -1,0 +1,13 @@
+.venv/
+data/
+.git/
+__pycache__/
+*.pyc
+*.pyo
+.env
+.env.example
+architecture.excalidraw
+README.md
+notebooks/
+tests/
+.github/

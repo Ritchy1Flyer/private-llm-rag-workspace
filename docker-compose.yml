@@ -1,0 +1,33 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: llm-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-llm_chat}
+      POSTGRES_USER: ${POSTGRES_USER:-llm_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_dev}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-llm_user} -d $${POSTGRES_DB:-llm_chat}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    container_name: llm-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://llm_user:change_me_local_dev@postgres:5432/llm_chat}
+      MAX_PDF_SIZE_MB: ${MAX_PDF_SIZE_MB:-20}
+      RAG_MIN_SCORE: ${RAG_MIN_SCORE:-0.35}
+      DEFAULT_LLM_MODEL: ${DEFAULT_LLM_MODEL:-qwen3:14b}
+    ports:
+      - "127.0.0.1:8787:8787"
