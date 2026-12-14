@@ -6,7 +6,9 @@ Application web locale privée permettant d'exécuter des modèles de langage op
 
 ## 1. Architecture
 
-Le schéma d'architecture complet est disponible dans [`architecture.excalidraw`](./architecture.excalidraw) (ouvrable sur [excalidraw.com](https://excalidraw.com) ou via l'extension Excalidraw de votre éditeur).
+![Architecture Private LLM & Local RAG Workspace](./architecture/architecture.png)
+
+Le schéma source modifiable est disponible dans [`architecture/architecture.excalidraw`](./architecture/architecture.excalidraw) (ouvrable sur [excalidraw.com](https://excalidraw.com) ou via l'extension Excalidraw de votre éditeur).
 
 ```text
 [PC Local : http://127.0.0.1:8787]
@@ -42,7 +44,7 @@ Le schéma d'architecture complet est disponible dans [`architecture.excalidraw`
 ## 3. Fonctionnalités principales
 
 * **Souveraineté des données (100 % local)** : historique des échanges, métriques (`tok/s`), profils système et vecteurs RAG stockés dans PostgreSQL (`./data/postgres`).
-* **RAG documentaire sur PDF (`pgvector`)** : import sécurisé de PDF (validation `%PDF-` et taille maximale configurable), découpage en blocs (~800 caractères, recouvrement 120), recherche cosinus Top-5 filtrée par seuil minimal de pertinence (`RAG_MIN_SCORE`, défaut `0.35`) avec citation du fichier et de la page.
+* **RAG documentaire sur PDF (`pgvector`)** : import sécurisé de PDF (validation `%PDF-` et taille maximale configurable), découpage en blocs (~800 caractères, recouvrement 120), recherche cosinus Top-12 filtrée par seuil minimal de pertinence (`RAG_MIN_SCORE`, défaut `0.35`) avec citation du fichier et de la page.
 * **Profils et prompts système** : gestion complète de profils métier (`Général`, `Cybersécurité & Python`, `Python Backend & Data`, profils personnalisés).
 * **Contrôle temps réel** : streaming NDJSON, compteur `tok/s`, mode raisonnement (`Thinking: OFF / ON`), arrêt de génération (`Stop`), renvoi, suppression, coloration syntaxique et gestion des erreurs de tunnel.
 * **Sécurité & DevSecOps** : image Docker non-root avec `HEALTHCHECK`, configuration par variables d'environnement (`.env.example`), tests automatisés `pytest` et pipeline CI GitHub Actions (`ruff` + `pytest`).

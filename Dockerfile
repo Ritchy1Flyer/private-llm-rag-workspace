@@ -10,10 +10,11 @@ RUN addgroup --system --gid 10001 appgroup \
 
 COPY pyproject.toml ./
 COPY src ./src
-COPY static ./static
 
-RUN pip install --no-cache-dir . \
-    && chown -R appuser:appgroup /app
+RUN pip install --no-cache-dir .
+
+COPY --chown=appuser:appgroup static ./static
+RUN chown -R appuser:appgroup /app
 
 USER appuser
 

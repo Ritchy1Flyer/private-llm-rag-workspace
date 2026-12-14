@@ -29,5 +29,8 @@ services:
       MAX_PDF_SIZE_MB: ${MAX_PDF_SIZE_MB:-20}
       RAG_MIN_SCORE: ${RAG_MIN_SCORE:-0.35}
       DEFAULT_LLM_MODEL: ${DEFAULT_LLM_MODEL:-qwen3:14b}
+    volumes:
+      - ./src/llm:/usr/local/lib/python3.13/site-packages/llm:ro
+      - ./static:/app/static:ro
     ports:
       - "127.0.0.1:8787:8787"

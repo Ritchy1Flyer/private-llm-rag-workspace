@@ -3,11 +3,17 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Private LLM · Local Workspace</title>
+  <title>Private LLM · Local RAG Workspace</title>
   <link
     rel="icon"
     type="image/svg+xml"
-    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230B0B0C' stroke='%2326262E' stroke-width='2'/%3E%3Ccircle cx='32' cy='32' r='10' fill='%23C6F432'/%3E%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%23C6F432' stroke-width='2.5' stroke-dasharray='6 6'/%3E%3C/svg%3E"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230D0D0F' stroke='%23303036' stroke-width='2'/%3E%3Cpath d='M32 10 L38 26 L54 32 L38 38 L32 54 L26 38 L10 32 L26 26 Z' fill='%23C5F044'/%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet"
   />
   <link
     rel="stylesheet"
@@ -15,22 +21,32 @@
   />
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11/highlight.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
   <style>
     :root {
-      --bg: #0B0B0C;
-      --surface: #131316;
-      --surface-2: #1A1A1F;
-      --border: #26262E;
-      --text: #FFFFFF;
-      --muted: #A1A1AA;
-      --accent: #C6F432;
-      --accent-fg: #0B0B0C;
+      --bg: #0D0D0F;
+      --sidebar: #171719;
+      --surface: #222226;
+      --surface-hover: #2A2A30;
+      --border: #303036;
+      --accent: #C5F044;
+      --accent-soft: rgba(197, 240, 68, 0.12);
+      --accent-border: rgba(197, 240, 68, 0.42);
+      --accent-fg: #0D0D0F;
+      --text: #F5F5F5;
+      --muted: #99999F;
       --danger: #F87171;
+      --danger-soft: rgba(248, 113, 113, 0.12);
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --radius-pill: 999px;
+      --sidebar-w: 280px;
     }
 
     * {
       box-sizing: border-box;
-      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
 
     html, body {
@@ -39,6 +55,7 @@
       background: var(--bg);
       color: var(--text);
       -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
     }
 
     body {
@@ -46,177 +63,482 @@
       overflow: hidden;
     }
 
-    /* Sidebar (Gemini style) */
+    /* Scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #42424A; }
+
+    /* Mobile backdrop */
+    .sidebar-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      z-index: 25;
+    }
+
+    .sidebar-backdrop.open {
+      display: block;
+    }
+
+    /* Sidebar */
     aside {
-      width: 268px;
-      background: var(--surface);
+      width: var(--sidebar-w);
+      background: var(--sidebar);
       border-right: 1px solid var(--border);
       display: flex;
       flex-direction: column;
-      padding: 14px 12px;
-      gap: 6px;
-      transition: margin-left 0.2s ease;
+      padding: 14px 12px 12px;
+      gap: 10px;
       flex-shrink: 0;
-      z-index: 10;
+      transition: margin-left 0.2s ease, transform 0.2s ease;
+      z-index: 30;
     }
 
-    aside.hidden {
-      margin-left: -268px;
+    aside.collapsed {
+      margin-left: calc(-1 * var(--sidebar-w));
     }
 
-    .sidebar-top {
+    .sidebar-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 4px 6px 12px;
+      padding: 2px 4px 4px;
     }
 
     .brand {
       display: flex;
       align-items: center;
       gap: 10px;
-      font-weight: 700;
-      font-size: 16px;
-      letter-spacing: -0.01em;
+      min-width: 0;
     }
 
-    .brand-spark {
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
       color: var(--accent);
       display: grid;
       place-items: center;
+      flex-shrink: 0;
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .brand-title {
+      font-size: 14.5px;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.2;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.3;
     }
 
     .icon-btn {
       background: transparent;
       border: 1px solid transparent;
       color: var(--muted);
-      width: 34px;
-      height: 34px;
-      border-radius: 50%;
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-sm);
       display: grid;
       place-items: center;
       cursor: pointer;
-      transition: background 0.15s ease, color 0.15s ease;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      flex-shrink: 0;
     }
 
     .icon-btn:hover {
-      background: var(--surface-2);
+      background: var(--surface);
       color: var(--text);
     }
 
-    .nav-item {
-      width: 100%;
-      background: transparent;
-      border: none;
-      color: var(--text);
-      padding: 10px 12px;
-      border-radius: 999px;
-      font-size: 13.5px;
-      font-weight: 500;
-      cursor: pointer;
+    .icon-btn.bordered {
+      border-color: var(--border);
+      background: var(--sidebar);
+    }
+
+    /* Search */
+    .search-box {
+      position: relative;
       display: flex;
       align-items: center;
-      gap: 11px;
-      text-align: left;
-      transition: background 0.15s ease;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 0 10px;
+      height: 36px;
+      gap: 8px;
+      transition: border-color 0.15s ease;
     }
 
-    .nav-item:hover {
-      background: var(--surface-2);
-    }
-
-    .nav-item.primary {
-      background: var(--surface-2);
-      border: 1px solid rgba(198, 244, 50, 0.25);
-    }
-
-    .nav-item.primary:hover {
+    .search-box:focus-within {
       border-color: var(--accent);
     }
 
-    .nav-item svg {
+    .search-box svg {
       color: var(--muted);
       flex-shrink: 0;
     }
 
-    .nav-item.primary svg {
-      color: var(--accent);
+    .search-box input {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-size: 13px;
     }
 
-    .section-label {
-      font-size: 11.5px;
-      font-weight: 600;
+    .search-box input::placeholder {
       color: var(--muted);
-      padding: 14px 12px 6px;
-      letter-spacing: 0.03em;
-      text-transform: uppercase;
     }
 
-    .hist-list {
+    .kbd {
+      font-size: 10.5px;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 1px 5px;
+      font-weight: 500;
+    }
+
+    /* New Chat CTA */
+    .new-chat-btn {
+      width: 100%;
+      height: 38px;
+      background: rgba(197, 240, 68, 0.08);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+      border-radius: var(--radius-md);
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .new-chat-btn:hover {
+      background: rgba(197, 240, 68, 0.15);
+      border-color: var(--accent);
+    }
+
+    /* Quick nav links */
+    .nav-links {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .nav-link {
+      width: 100%;
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .nav-link:hover {
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    .nav-link-left {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .count-badge {
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: var(--radius-pill);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    /* History grouped by date */
+    .hist-scroll {
       flex: 1;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 12px;
       padding-right: 2px;
+      margin-top: 2px;
+    }
+
+    .hist-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .hist-group-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      padding: 2px 8px 4px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      letter-spacing: 0.02em;
     }
 
     .hist-item {
+      position: relative;
       display: flex;
       align-items: center;
-      justify-content: space-between;
       gap: 8px;
-      padding: 8px 12px;
-      border-radius: 999px;
+      padding: 8px 8px 8px 10px;
+      border-radius: var(--radius-sm);
       cursor: pointer;
-      font-size: 13.5px;
+      font-size: 13px;
       color: var(--muted);
+      border: 1px solid transparent;
       transition: background 0.15s ease, color 0.15s ease;
     }
 
     .hist-item:hover {
-      background: var(--surface-2);
+      background: var(--surface);
       color: var(--text);
     }
 
     .hist-item.active {
-      background: rgba(198, 244, 50, 0.12);
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .hist-item.active::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 7px;
+      bottom: 7px;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: var(--accent);
+    }
+
+    .hist-item svg.hist-icon {
+      flex-shrink: 0;
+      opacity: 0.7;
+    }
+
+    .hist-item.active svg.hist-icon {
       color: var(--accent);
+      opacity: 1;
     }
 
     .hist-title {
+      flex: 1;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      flex: 1;
     }
 
-    .hist-del {
+    .hist-menu-btn {
       opacity: 0;
       background: transparent;
       border: none;
       color: var(--muted);
-      cursor: pointer;
-      font-size: 13px;
-      padding: 2px 5px;
+      width: 24px;
+      height: 24px;
       border-radius: 6px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
     }
 
-    .hist-item:hover .hist-del {
+    .hist-item:hover .hist-menu-btn,
+    .hist-item.active .hist-menu-btn {
       opacity: 1;
     }
 
-    .hist-del:hover {
+    .hist-menu-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    /* Context menu */
+    .ctx-menu {
+      position: fixed;
+      min-width: 160px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 5px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+      z-index: 80;
+    }
+
+    .ctx-menu.open {
+      display: flex;
+    }
+
+    .ctx-item {
+      background: transparent;
+      border: none;
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: 7px;
+      font-size: 13px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      text-align: left;
+    }
+
+    .ctx-item:hover {
+      background: var(--surface-hover);
+    }
+
+    .ctx-item.danger {
       color: var(--danger);
     }
 
-    .sidebar-foot {
-      border-top: 1px solid var(--border);
-      padding-top: 10px;
+    /* GPU Monitoring Card */
+    .monitor-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 11px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .monitor-top {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
+    }
+
+    .monitor-title {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+      min-width: 0;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--danger);
+      flex-shrink: 0;
+    }
+
+    .status-dot.online {
+      background: var(--accent);
+      box-shadow: 0 0 8px rgba(197, 240, 68, 0.55);
+    }
+
+    .status-pill {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      background: var(--danger-soft);
+      color: var(--danger);
+      white-space: nowrap;
+    }
+
+    .status-pill.online {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .monitor-host {
+      font-size: 11.5px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .monitor-rows {
+      border-top: 1px solid var(--border);
+      padding-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .monitor-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+    }
+
+    .monitor-key {
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .monitor-val {
+      color: var(--text);
+      font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-align: right;
+    }
+
+    .monitor-val.accent {
+      color: var(--accent);
+    }
+
+    /* Sidebar footer */
+    .sidebar-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      padding-top: 4px;
+      border-top: 1px solid var(--border);
     }
 
     /* Main Workspace */
@@ -226,408 +548,145 @@
       flex-direction: column;
       min-width: 0;
       height: 100vh;
-      position: relative;
-      background: radial-gradient(circle at 50% 44%, rgba(198, 244, 50, 0.065) 0%, rgba(11, 11, 12, 0) 52%), var(--bg);
+      background: var(--bg);
     }
 
+    /* Top Bar */
     header {
       height: 56px;
       flex-shrink: 0;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
       padding: 0 20px;
-      gap: 12px;
-      min-width: 0;
-    }
-
-    .row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      min-width: 0;
-    }
-
-    .pill {
-      font-size: 12.5px;
-      font-weight: 500;
-      padding: 5px 12px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--muted);
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      white-space: nowrap;
-    }
-
-    .pill.live {
-      border-color: rgba(198, 244, 50, 0.4);
-      color: var(--accent);
-    }
-
-    .pill.offline {
-      border-color: rgba(248, 113, 113, 0.35);
-      color: var(--danger);
-    }
-
-    .dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: currentColor;
-    }
-
-    /* Stage: Empty centered Gemini Hero vs Active Chat */
-    .stage {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-    }
-
-    .stage.empty {
-      justify-content: center;
-      align-items: center;
-      padding: 0 20px 60px;
-    }
-
-    .stage.empty #chat {
-      flex: 0 0 auto;
-      overflow: visible;
-      padding: 0 0 24px;
-    }
-
-    .stage.empty .composer-wrap {
-      background: transparent;
-      padding: 0;
-      width: 100%;
-    }
-
-    .hero-title {
-      font-size: 34px;
-      font-weight: 500;
-      letter-spacing: -0.02em;
-      text-align: center;
-      margin: 0;
-      color: var(--text);
-    }
-
-    @media (max-width: 680px) {
-      .hero-title { font-size: 26px; }
-    }
-
-    /* Chat Messages */
-    #chat {
-      flex: 1;
-      overflow-y: auto;
-      padding: 18px 20px 28px;
-      display: flex;
-      flex-direction: column;
-      gap: 20px;
-    }
-
-    .msg-wrap {
-      max-width: 760px;
-      width: 100%;
-      margin: 0 auto;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .msg-wrap.user {
-      align-items: flex-end;
-    }
-
-    .msg-role {
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.02em;
-      color: var(--muted);
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      padding: 0 2px;
-    }
-
-    .msg-role.assistant {
-      color: var(--text);
-    }
-
-    .msg {
-      font-size: 15.5px;
-      line-height: 1.72;
-      color: var(--text);
-      word-wrap: break-word;
-    }
-
-    .msg.user {
-      max-width: 78%;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 22px;
-      padding: 12px 18px;
-    }
-
-    .msg.assistant {
-      width: 100%;
-      background: transparent;
-      border: none;
-      padding: 2px 0;
-    }
-
-    .msg p:first-child { margin-top: 0; }
-    .msg p:last-child { margin-bottom: 0; }
-
-    /* Gemini-style Code Card */
-    .code-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      overflow: hidden;
-      margin: 14px 0;
-    }
-
-    .code-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 10px 16px;
-      border-bottom: 1px solid rgba(38, 38, 46, 0.7);
-      font-size: 13px;
-      font-weight: 500;
-      color: var(--text);
-    }
-
-    .code-actions {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .code-icon-btn {
-      background: transparent;
-      border: none;
-      color: var(--muted);
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      display: grid;
-      place-items: center;
-      cursor: pointer;
-      transition: background 0.15s ease, color 0.15s ease;
-    }
-
-    .code-icon-btn:hover {
-      background: var(--surface-2);
-      color: var(--accent);
-    }
-
-    .code-card pre {
-      margin: 0;
-      background: transparent;
-      border: none;
-      border-radius: 0;
-      padding: 14px 18px 16px;
-      overflow-x: auto;
-      font-size: 13.5px;
-      line-height: 1.6;
-    }
-
-    .msg pre code,
-    .msg pre code.hljs {
-      background: transparent !important;
-      padding: 0 !important;
-      font-family: "JetBrains Mono", "Fira Code", monospace;
-      font-size: 13.5px;
-      line-height: 1.6;
-    }
-
-    .msg :not(pre) > code {
-      font-family: "JetBrains Mono", "Fira Code", monospace;
-      font-size: 13px;
-      background: var(--surface-2);
-      color: var(--accent);
-      padding: 2px 6px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-    }
-
-    .copy-btn {
-      position: absolute;
-      top: 8px;
-      right: 8px;
-      background: var(--surface-2);
-      color: var(--muted);
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 3px 9px;
-      font-size: 11.5px;
-      cursor: pointer;
-    }
-
-    .copy-btn:hover {
-      color: var(--accent);
-      border-color: var(--accent);
-    }
-
-    .msg-actions {
-      display: flex;
-      justify-content: flex-end;
-      align-items: center;
-      gap: 6px;
-      padding: 2px 4px 0;
-      opacity: 0.72;
-      transition: opacity 0.15s ease;
-    }
-
-    .msg-wrap:hover .msg-actions {
-      opacity: 1;
-    }
-
-    .msg-act {
-      background: transparent;
-      border: 1px solid var(--border);
-      color: var(--muted);
-      border-radius: 7px;
-      padding: 3px 9px;
-      font-size: 12px;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-    }
-
-    .msg-act:hover {
-      color: var(--text);
-      border-color: var(--accent);
-    }
-
-    .msg-act.del:hover {
-      color: var(--danger);
-      border-color: var(--danger);
-    }
-
-    /* Gemini Pill Composer */
-    .composer-wrap {
-      padding: 10px 20px 22px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
       gap: 12px;
-      background: linear-gradient(to top, var(--bg) 75%, transparent);
+      background: rgba(13, 13, 15, 0.85);
+      backdrop-filter: blur(8px);
+      z-index: 20;
     }
 
-    .composer-pill {
-      position: relative;
-      max-width: 760px;
-      width: 100%;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 28px;
-      padding: 8px 10px 8px 12px;
+    .header-left {
       display: flex;
       align-items: center;
       gap: 8px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-      transition: border-color 0.15s ease;
+      min-width: 0;
     }
 
-    .composer-pill:focus-within {
-      border-color: var(--accent);
+    .header-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      min-width: 0;
     }
 
-    textarea {
-      flex: 1;
-      border: none;
-      outline: none;
-      resize: none;
-      background: transparent;
-      color: var(--text);
-      font-size: 15px;
-      line-height: 1.5;
-      height: 26px;
-      max-height: 160px;
-      padding: 2px 4px;
-    }
-
-    textarea::placeholder {
-      color: var(--muted);
-    }
-
-    .model-pill-btn {
-      background: var(--surface-2);
-      color: var(--text);
+    .control-pill {
+      position: relative;
+      height: 34px;
+      background: var(--sidebar);
       border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 7px 13px;
-      font-size: 13px;
+      border-radius: var(--radius-pill);
+      padding: 0 12px;
+      color: var(--text);
+      font-size: 12.5px;
       font-weight: 500;
-      cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 7px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
       white-space: nowrap;
-      max-width: 210px;
     }
 
-    .model-pill-btn:hover {
-      border-color: var(--accent);
+    .control-pill:hover {
+      border-color: #46464F;
+      background: var(--surface);
     }
 
-    .model-pill-label {
+    .control-pill.active {
+      border-color: var(--accent-border);
+    }
+
+    .control-pill svg {
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .control-pill.active svg {
+      color: var(--accent);
+    }
+
+    .control-label {
+      max-width: 190px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
 
-    .send-btn {
-      background: var(--accent);
-      color: var(--accent-fg);
-      border: none;
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      font-size: 16px;
-      font-weight: 700;
-      cursor: pointer;
-      display: grid;
-      place-items: center;
+    /* Switch inside pill */
+    .switch-track {
+      width: 28px;
+      height: 16px;
+      border-radius: 999px;
+      background: var(--surface-hover);
+      border: 1px solid var(--border);
+      position: relative;
+      transition: background 0.18s ease, border-color 0.18s ease;
       flex-shrink: 0;
     }
 
-    .send-btn.stop {
-      background: var(--surface-2);
-      color: var(--danger);
-      border: 1px solid var(--danger);
+    .switch-thumb {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--muted);
+      position: absolute;
+      top: 1px;
+      left: 1px;
+      transition: transform 0.18s ease, background 0.18s ease;
     }
 
-    /* Model Popover Menu (Gemini style) */
-    .model-popover {
+    .control-pill.active .switch-track {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .control-pill.active .switch-thumb {
+      transform: translateX(12px);
+      background: var(--accent-fg);
+    }
+
+    /* Dropdown Popover */
+    .popover-anchor {
+      position: relative;
+    }
+
+    .popover {
       position: absolute;
-      right: 12px;
-      bottom: 62px;
-      width: 300px;
-      background: var(--surface);
+      top: calc(100% + 8px);
+      right: 0;
+      min-width: 250px;
+      max-width: 320px;
+      background: var(--sidebar);
       border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 8px;
-      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
+      border-radius: var(--radius-md);
+      padding: 6px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.72);
       display: none;
       flex-direction: column;
-      gap: 4px;
-      z-index: 40;
+      gap: 2px;
+      z-index: 60;
     }
 
-    .stage.empty .model-popover {
-      bottom: auto;
-      top: 62px;
-    }
-
-    .model-popover.open {
+    .popover.open {
       display: flex;
+    }
+
+    .popover.up {
+      top: auto;
+      bottom: calc(100% + 8px);
     }
 
     .pop-item {
@@ -635,92 +694,650 @@
       background: transparent;
       border: none;
       color: var(--text);
-      padding: 10px 12px;
-      border-radius: 10px;
-      text-align: left;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
       cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      text-align: left;
+      font-size: 13px;
     }
 
     .pop-item:hover {
-      background: var(--surface-2);
+      background: var(--surface);
     }
 
-    .pop-title {
-      font-size: 13.5px;
+    .pop-item-main {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .pop-item-title {
       font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
-    .pop-sub {
-      font-size: 12px;
+    .pop-item-sub {
+      font-size: 11.5px;
       color: var(--muted);
-      margin-top: 2px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      margin-top: 1px;
     }
 
-    .pop-divider {
+    .pop-sep {
       height: 1px;
       background: var(--border);
       margin: 4px 6px;
     }
 
-    /* Quick Chips under Composer */
-    .chip-bar {
+    /* Stage */
+    .stage {
+      flex: 1;
       display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 8px;
+      flex-direction: column;
+      min-height: 0;
     }
 
-    .chip-btn {
-      background: var(--surface);
+    #chat {
+      flex: 1;
+      overflow-y: auto;
+      padding: 28px 24px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    /* Empty Hero */
+    .empty-hero {
+      margin: auto;
+      max-width: 680px;
+      width: 100%;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      padding: 20px 0;
+    }
+
+    .hero-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+    }
+
+    .hero-title {
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      margin: 0;
+      color: var(--text);
+    }
+
+    .hero-sub {
+      font-size: 14.5px;
       color: var(--muted);
+      margin: 0;
+      max-width: 520px;
+      line-height: 1.55;
+    }
+
+    .starter-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      width: 100%;
+      margin-top: 10px;
+      text-align: left;
+    }
+
+    .starter-card {
+      background: var(--sidebar);
       border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 6px 14px;
-      font-size: 12.5px;
+      border-radius: var(--radius-md);
+      padding: 13px 14px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .starter-card:hover {
+      border-color: var(--accent-border);
+      background: var(--surface);
+    }
+
+    .starter-card b {
+      display: block;
+      font-size: 13px;
+      color: var(--text);
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+
+    .starter-card span {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+      display: block;
+    }
+
+    /* Messages */
+    .msg-row {
+      max-width: 780px;
+      width: 100%;
+      margin: 0 auto;
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+
+    .msg-row.user {
+      justify-content: flex-end;
+    }
+
+    .avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .avatar.assistant {
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+    }
+
+    .avatar.user {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .msg-col {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+      max-width: calc(100% - 44px);
+    }
+
+    .msg-row.assistant .msg-col {
+      flex: 1;
+    }
+
+    .msg-row.user .msg-col {
+      align-items: flex-end;
+      max-width: 76%;
+    }
+
+    .msg-bubble {
+      font-size: 15px;
+      line-height: 1.68;
+      color: var(--text);
+      word-wrap: break-word;
+    }
+
+    .msg-bubble.user {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px 16px 4px 16px;
+      padding: 11px 16px;
+      white-space: pre-wrap;
+    }
+
+    .msg-bubble.assistant {
+      background: var(--sidebar);
+      border: 1px solid var(--border);
+      border-radius: 4px 16px 16px 16px;
+      padding: 16px 20px;
+      width: 100%;
+    }
+
+    /* Markdown Typography */
+    .msg-bubble.assistant > :first-child { margin-top: 0; }
+    .msg-bubble.assistant > :last-child { margin-bottom: 0; }
+    .msg-bubble.assistant h1,
+    .msg-bubble.assistant h2,
+    .msg-bubble.assistant h3 {
+      color: var(--text);
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      margin: 18px 0 8px;
+      line-height: 1.35;
+    }
+    .msg-bubble.assistant h1 { font-size: 19px; }
+    .msg-bubble.assistant h2 { font-size: 16.5px; }
+    .msg-bubble.assistant h3 { font-size: 15px; }
+    .msg-bubble.assistant p { margin: 0 0 12px; }
+    .msg-bubble.assistant ul,
+    .msg-bubble.assistant ol {
+      margin: 0 0 12px;
+      padding-left: 22px;
+    }
+    .msg-bubble.assistant li { margin: 4px 0; }
+    .msg-bubble.assistant li::marker { color: var(--accent); }
+    .msg-bubble.assistant strong { color: #FFFFFF; font-weight: 600; }
+    .msg-bubble.assistant blockquote {
+      margin: 12px 0;
+      padding: 8px 14px;
+      border-left: 3px solid var(--accent);
+      background: rgba(197, 240, 68, 0.05);
+      border-radius: 0 8px 8px 0;
+      color: var(--muted);
+    }
+    .table-wrap {
+      width: 100%;
+      max-width: 100%;
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      margin: 12px 0;
+    }
+    .msg-bubble.assistant table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 0;
+      font-size: 13.5px;
+    }
+    .msg-bubble.assistant th,
+    .msg-bubble.assistant td {
+      border-bottom: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      padding: 8px 10px;
+      text-align: left;
+      vertical-align: top;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .msg-bubble.assistant th:last-child,
+    .msg-bubble.assistant td:last-child {
+      border-right: none;
+    }
+    .msg-bubble.assistant tr:last-child td {
+      border-bottom: none;
+    }
+    .msg-bubble.assistant th {
+      background: var(--surface);
+      font-weight: 600;
+    }
+
+    .msg-bubble :not(pre) > code {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12.8px;
+      background: var(--surface);
+      color: var(--accent);
+      padding: 2px 6px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+
+    /* Code Card (Gemini-inspired) */
+    .code-card {
+      background: #141417;
+      border: 1px solid #2A2A32;
+      border-radius: 14px;
+      overflow: hidden;
+      margin: 16px 0;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+    }
+
+    .code-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 14px;
+      background: #1D1D22;
+      border-bottom: 1px solid #2A2A32;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+      gap: 8px;
+      user-select: none;
+    }
+
+    .code-lang {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: #B4B4BC;
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+    }
+
+    .code-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .code-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: #99999F;
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 11.5px;
       font-weight: 500;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      transition: border-color 0.15s ease, color 0.15s ease;
+      gap: 5px;
+      transition: color 0.15s ease, background 0.15s ease;
     }
 
-    .chip-btn:hover {
+    .code-btn:hover {
       color: var(--text);
-      border-color: var(--accent);
+      background: rgba(255, 255, 255, 0.07);
     }
 
-    .chip-btn.active {
+    .code-card pre {
+      margin: 0;
+      padding: 16px 18px;
+      overflow-x: auto;
+      font-family: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-size: 13.5px;
+      line-height: 1.65;
+      background: #141417;
+      tab-size: 4;
+    }
+
+    .code-card pre code,
+    .code-card pre code.hljs {
+      background: transparent !important;
+      padding: 0 !important;
+      color: #E4E4E7;
+      font-family: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace !important;
+      font-size: 13.5px;
+      line-height: 1.65;
+      display: block;
+    }
+
+    /* Gemini-inspired syntax highlighting tokens */
+    .hljs-comment,
+    .hljs-quote {
+      color: #71717A;
+      font-style: italic;
+    }
+    .hljs-keyword,
+    .hljs-selector-tag,
+    .hljs-subst {
+      color: #C792EA;
+    }
+    .hljs-number,
+    .hljs-literal,
+    .hljs-variable,
+    .hljs-template-variable,
+    .hljs-tag .hljs-attr {
+      color: #F78C6C;
+    }
+    .hljs-string,
+    .hljs-doctag,
+    .hljs-regexp {
+      color: #C3E88D;
+    }
+    .hljs-title,
+    .hljs-section,
+    .hljs-selector-id,
+    .hljs-title.function_ {
+      color: #82AAFF;
+    }
+    .hljs-type,
+    .hljs-class .hljs-title,
+    .hljs-title.class_,
+    .hljs-built_in {
+      color: #FFCB6B;
+    }
+    .hljs-attr,
+    .hljs-attribute,
+    .hljs-property {
+      color: #89DDFF;
+    }
+    .hljs-params {
+      color: #E4E4E7;
+    }
+    .hljs-meta,
+    .hljs-meta .hljs-keyword {
+      color: #C5F044;
+    }
+    .hljs-operator,
+    .hljs-punctuation {
+      color: #89DDFF;
+    }
+
+    /* Message Footer (meta + actions) */
+    .msg-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 0 4px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .msg-row.user .msg-foot {
+      justify-content: flex-end;
+    }
+
+    .msg-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .msg-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      opacity: 0.72;
+      transition: opacity 0.15s ease;
+    }
+
+    .msg-row:hover .msg-actions {
+      opacity: 1;
+    }
+
+    .msg-act {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      border-radius: 7px;
+      padding: 4px 7px;
+      font-size: 11.5px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .msg-act:hover {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .msg-act.del:hover {
+      color: var(--danger);
+      border-color: rgba(248, 113, 113, 0.35);
+    }
+
+    /* Loading & Streaming */
+    .typing-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 2px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .typing-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      animation: pulse 1.2s infinite ease-in-out;
+    }
+
+    .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+    .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+
+    @keyframes pulse {
+      0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
+      40% { opacity: 1; transform: scale(1.1); }
+    }
+
+    .stream-cursor::after {
+      content: "▍";
       color: var(--accent);
-      border-color: rgba(198, 244, 50, 0.55);
-      background: rgba(198, 244, 50, 0.08);
+      margin-left: 2px;
+      animation: blink 0.9s steps(2, start) infinite;
     }
 
-    /* Modals */
+    @keyframes blink {
+      to { opacity: 0; }
+    }
+
+    /* Inline edit box */
+    .inline-edit {
+      width: 100%;
+      min-width: 300px;
+      background: var(--bg);
+      border: 1px solid var(--accent-border);
+      border-radius: var(--radius-md);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .inline-edit textarea {
+      width: 100%;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.5;
+      resize: vertical;
+      min-height: 60px;
+    }
+
+    /* Composer Area */
+    .composer-area {
+      padding: 10px 24px 18px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      background: linear-gradient(to top, var(--bg) 78%, transparent);
+    }
+
+    .composer-box {
+      max-width: 780px;
+      width: 100%;
+      background: var(--sidebar);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 8px 10px;
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .composer-box:focus-within {
+      border-color: var(--accent-border);
+      box-shadow: 0 0 0 3px rgba(197, 240, 68, 0.08);
+    }
+
+    .composer-box textarea {
+      flex: 1;
+      border: none;
+      outline: none;
+      resize: none;
+      background: transparent;
+      color: var(--text);
+      font-size: 14.5px;
+      line-height: 1.55;
+      height: 36px;
+      max-height: 180px;
+      padding: 7px 4px;
+    }
+
+    .composer-box textarea::placeholder {
+      color: var(--muted);
+    }
+
+    .send-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: var(--accent-fg);
+      border: none;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+
+    .send-btn:hover {
+      opacity: 0.92;
+      transform: scale(1.03);
+    }
+
+    .send-btn.stop {
+      background: var(--danger-soft);
+      color: var(--danger);
+      border: 1px solid var(--danger);
+    }
+
+    .composer-hint {
+      font-size: 11.5px;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    /* Buttons & Modals */
     .btn-primary {
       background: var(--accent);
       color: var(--accent-fg);
       border: none;
-      border-radius: 999px;
-      padding: 9px 16px;
+      border-radius: var(--radius-sm);
+      padding: 8px 15px;
+      font-size: 13px;
       font-weight: 600;
-      font-size: 13.5px;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      justify-content: center;
       gap: 6px;
     }
 
+    .btn-primary:hover { opacity: 0.92; }
+
     .btn-ghost {
-      background: var(--surface-2);
+      background: var(--surface);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 999px;
+      border-radius: var(--radius-sm);
       padding: 8px 14px;
       font-size: 13px;
       font-weight: 500;
@@ -730,19 +1347,17 @@
       gap: 6px;
     }
 
-    .btn-ghost:hover {
-      border-color: var(--accent);
-    }
+    .btn-ghost:hover { border-color: var(--accent-border); }
 
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.75);
+      background: rgba(0, 0, 0, 0.74);
       display: none;
       align-items: center;
       justify-content: center;
       padding: 20px;
-      z-index: 50;
+      z-index: 90;
     }
 
     .modal-backdrop.open {
@@ -751,26 +1366,41 @@
 
     .modal {
       width: 100%;
-      max-width: 500px;
-      background: var(--surface);
+      max-width: 520px;
+      background: var(--sidebar);
       border: 1px solid var(--border);
-      border-radius: 18px;
+      border-radius: var(--radius-lg);
       padding: 22px;
       display: flex;
       flex-direction: column;
       gap: 14px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
+    }
+
+    .modal.wide {
+      max-width: 860px;
+      max-height: 85vh;
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
     }
 
     .modal h2 {
       margin: 0;
-      font-size: 18px;
+      font-size: 17px;
+      font-weight: 600;
     }
 
     .field label {
       display: block;
-      font-size: 13px;
+      font-size: 12.5px;
       color: var(--muted);
       margin-bottom: 6px;
+      font-weight: 500;
     }
 
     .field input,
@@ -779,14 +1409,14 @@
       background: var(--bg);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: var(--radius-sm);
       padding: 10px 12px;
-      font-size: 14px;
+      font-size: 13.5px;
       outline: none;
     }
 
     .field textarea {
-      min-height: 110px;
+      min-height: 115px;
       resize: vertical;
       line-height: 1.5;
     }
@@ -796,7 +1426,7 @@
       border-color: var(--accent);
     }
 
-    .profile-list {
+    .profile-chips {
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
@@ -806,7 +1436,7 @@
       background: var(--bg);
       color: var(--muted);
       border: 1px solid var(--border);
-      border-radius: 999px;
+      border-radius: var(--radius-pill);
       padding: 5px 12px;
       font-size: 12.5px;
       cursor: pointer;
@@ -815,165 +1445,385 @@
     .profile-chip.active {
       color: var(--accent);
       border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .doc-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+    }
+
+    .doc-label {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex: 1;
+      min-width: 0;
+      cursor: pointer;
+      font-size: 13.5px;
+    }
+
+    .doc-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .row-end {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .row-between {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .error-alert {
+      background: rgba(248, 113, 113, 0.08);
+      border: 1px solid rgba(248, 113, 113, 0.35);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      color: var(--text);
+    }
+
+    .error-alert-head {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 13.5px;
+      line-height: 1.5;
+    }
+
+    .error-alert-head svg {
+      color: var(--danger);
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .error-alert-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-left: 26px;
+    }
+
+    /* Responsive */
+    @media (max-width: 860px) {
+      aside {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        margin-left: 0 !important;
+        transform: translateX(-100%);
+      }
+      aside.mobile-open {
+        transform: translateX(0);
+      }
+      .starter-grid {
+        grid-template-columns: 1fr;
+      }
+      .msg-row.user .msg-col {
+        max-width: 90%;
+      }
+      header {
+        padding: 0 12px;
+      }
+      #chat {
+        padding: 20px 14px;
+      }
+      .composer-area {
+        padding: 8px 14px 14px;
+      }
     }
   </style>
 </head>
 <body>
+  <div id="sidebarBackdrop" class="sidebar-backdrop" onclick="closeMobileSidebar()"></div>
+
   <aside id="sidebar">
-    <div class="sidebar-top">
+    <div class="sidebar-header">
       <div class="brand">
-        <span class="brand-spark">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M12 2L14.6 9.4L22 12L14.6 14.6L12 22L9.4 14.6L2 12L9.4 9.4L12 2Z"/>
-          </svg>
-        </span>
-        <span>Private LLM</span>
+        <div class="brand-mark">
+          <i data-lucide="sparkles" style="width:16px;height:16px"></i>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">Private LLM</span>
+          <span class="brand-sub">Local RAG Workspace</span>
+        </div>
       </div>
-      <button class="icon-btn" title="Réduire" onclick="toggleSidebar()">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
+      <button class="icon-btn" title="Réduire la barre latérale" onclick="toggleSidebar()">
+        <i data-lucide="panel-left-close" style="width:17px;height:17px"></i>
       </button>
     </div>
 
-    <button class="nav-item primary" onclick="createNewChat()">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+    <div class="search-box">
+      <i data-lucide="search" style="width:14px;height:14px"></i>
+      <input
+        id="searchInput"
+        type="text"
+        placeholder="Rechercher une discussion..."
+        oninput="renderHistory()"
+      />
+      <span class="kbd">⌘K</span>
+    </div>
+
+    <button class="new-chat-btn" onclick="createNewChat()">
+      <i data-lucide="plus" style="width:16px;height:16px"></i>
       <span>Nouvelle discussion</span>
     </button>
 
-    <button class="nav-item" onclick="openDocs()">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
-      <span>Bibliothèque PDF (RAG)</span>
-    </button>
+    <div class="nav-links">
+      <button class="nav-link" onclick="openDocs()">
+        <span class="nav-link-left">
+          <i data-lucide="file-text" style="width:15px;height:15px"></i>
+          <span>Bibliothèque PDF (RAG)</span>
+        </span>
+        <span id="docCountBadge" class="count-badge">0</span>
+      </button>
+      <button class="nav-link" onclick="openProfiles()">
+        <span class="nav-link-left">
+          <i data-lucide="shield-check" style="width:15px;height:15px"></i>
+          <span>Profils &amp; Prompts</span>
+        </span>
+      </button>
+    </div>
 
-    <button class="nav-item" onclick="openProfiles()">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="m19 9-7 7-7-7"/></svg>
-      <span>Profils &amp; Prompts</span>
-    </button>
+    <div id="hist" class="hist-scroll"></div>
 
-    <div class="section-label">Discussions</div>
-    <div id="hist" class="hist-list"></div>
+    <div class="monitor-card">
+      <div class="monitor-top">
+        <div class="monitor-title">
+          <span id="monitorDot" class="status-dot"></span>
+          <span id="monitorTitle">Backend distant</span>
+        </div>
+        <span id="monitorBadge" class="status-pill">Hors ligne</span>
+      </div>
+      <div id="monitorHost" class="monitor-host">Tunnel non configuré</div>
+      <div class="monitor-rows">
+        <div class="monitor-row">
+          <span class="monitor-key">
+            <i data-lucide="cpu" style="width:12px;height:12px"></i>
+            <span>Modèle</span>
+          </span>
+          <span id="monitorModel" class="monitor-val">—</span>
+        </div>
+        <div class="monitor-row">
+          <span class="monitor-key">
+            <i data-lucide="zap" style="width:12px;height:12px"></i>
+            <span>Génération</span>
+          </span>
+          <span id="monitorTps" class="monitor-val accent">—</span>
+        </div>
+        <div class="monitor-row">
+          <span class="monitor-key">
+            <i data-lucide="database" style="width:12px;height:12px"></i>
+            <span>PostgreSQL</span>
+          </span>
+          <span id="monitorDb" class="monitor-val">vérification…</span>
+        </div>
+      </div>
+    </div>
 
-    <div class="sidebar-foot">
-      <span id="statusPill" class="pill offline"><span class="dot"></span>Hors ligne</span>
-      <button class="icon-btn" title="Configurer tunnel Kaggle" onclick="openSettings()">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    <div class="sidebar-footer">
+      <button class="icon-btn" title="Actualiser le statut du tunnel" onclick="refreshAllStatus()">
+        <i data-lucide="refresh-cw" style="width:16px;height:16px"></i>
+      </button>
+      <button class="icon-btn" title="Configurer le tunnel distant" onclick="openSettings()">
+        <i data-lucide="settings" style="width:16px;height:16px"></i>
+      </button>
+      <button class="icon-btn" title="Gérer les profils système" onclick="openProfiles()">
+        <i data-lucide="sliders-horizontal" style="width:16px;height:16px"></i>
       </button>
     </div>
   </aside>
 
   <main>
     <header>
-      <div class="row">
-        <button id="openSidebarBtn" class="icon-btn" style="display:none" title="Ouvrir le menu" onclick="toggleSidebar()">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" x2="21" y1="6" y2="6"/><line x1="3" x2="21" y1="12" y2="12"/><line x1="3" x2="21" y1="18" y2="18"/></svg>
+      <div class="header-left">
+        <button id="openSidebarBtn" class="icon-btn bordered" style="display:none" title="Ouvrir la barre latérale" onclick="toggleSidebar()">
+          <i data-lucide="panel-left-open" style="width:16px;height:16px"></i>
         </button>
       </div>
-      <div class="row">
-        <span id="tokBadge" class="pill">0.0 tok/s</span>
+
+      <div class="header-controls">
+        <div class="popover-anchor">
+          <button id="profilePillBtn" class="control-pill" onclick="toggleDropdown('profilePopover', event)">
+            <i data-lucide="shield" style="width:14px;height:14px"></i>
+            <span class="control-label">Profil : <span id="activeProfileName">Général</span></span>
+            <i data-lucide="chevron-down" style="width:13px;height:13px"></i>
+          </button>
+          <div id="profilePopover" class="popover"></div>
+        </div>
+
+        <button id="ragPillBtn" class="control-pill" onclick="toggleRag()" title="Activer la recherche dans vos PDF locaux">
+          <i data-lucide="database" style="width:14px;height:14px"></i>
+          <span>RAG</span>
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+        </button>
+
+        <button id="thinkPillBtn" class="control-pill" onclick="toggleThink()" title="Activer le mode réflexion (modèles compatibles)">
+          <i data-lucide="brain" style="width:14px;height:14px"></i>
+          <span>Réflexion</span>
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+        </button>
+
+        <div class="popover-anchor">
+          <button id="modelPillBtn" class="control-pill" onclick="toggleDropdown('modelPopover', event)">
+            <i data-lucide="bot" style="width:14px;height:14px"></i>
+            <span id="modelPillLabel" class="control-label">Modèle</span>
+            <i data-lucide="chevron-down" style="width:13px;height:13px"></i>
+          </button>
+          <div id="modelPopover" class="popover"></div>
+        </div>
       </div>
     </header>
 
-    <div id="stage" class="stage empty">
+    <div class="stage">
       <div id="chat"></div>
 
-      <div class="composer-wrap">
-        <div class="composer-pill">
-          <button class="icon-btn" title="Importer un PDF (RAG)" onclick="openDocs()">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+      <div class="composer-area">
+        <div class="composer-box">
+          <button class="icon-btn" title="Joindre / importer un PDF (RAG)" onclick="openDocs()">
+            <i data-lucide="paperclip" style="width:18px;height:18px"></i>
           </button>
 
           <textarea
             id="prompt"
-            placeholder="Demander en privé..."
+            placeholder="Posez votre question ou demandez une analyse..."
             rows="1"
             oninput="autoGrow(this)"
             onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMessage()}"
           ></textarea>
 
-          <button id="modelPillBtn" class="model-pill-btn" onclick="toggleModelMenu(event)">
-            <span id="modelPillLabel" class="model-pill-label">Modèle</span>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          <button class="icon-btn" title="Bibliothèque PDF" onclick="openDocs()">
+            <i data-lucide="folder-open" style="width:17px;height:17px"></i>
           </button>
 
-          <button id="sendBtn" class="send-btn" title="Envoyer" onclick="sendMessage()">↑</button>
-
-          <div id="modelPopover" class="model-popover"></div>
-        </div>
-
-        <div class="chip-bar">
-          <button id="profileChipBtn" class="chip-btn" onclick="cycleProfile()" title="Changer de profil système">
-            <span>Profil : <b id="activeProfileName">Général</b></span>
-          </button>
-          <button id="ragChipBtn" class="chip-btn" onclick="toggleRag()">
-            <span>RAG : <b id="ragStateText">OFF</b></span>
-          </button>
-          <button id="thinkChipBtn" class="chip-btn" onclick="toggleThink()">
-            <span>Réflexion : <b id="thinkStateText">OFF</b></span>
+          <button id="sendBtn" class="send-btn" title="Envoyer" onclick="sendMessage()">
+            <i data-lucide="send" style="width:16px;height:16px"></i>
           </button>
         </div>
+        <div class="composer-hint">Entrée : envoyer · ⇧ + Entrée : nouvelle ligne · ⌘K : rechercher</div>
       </div>
     </div>
   </main>
 
-  <div id="settingsModal" class="modal-backdrop" onclick="if(event.target===this)closeSettings()">
+  <!-- Context Menu for Conversations -->
+  <div id="convCtxMenu" class="ctx-menu">
+    <button class="ctx-item" onclick="promptRenameConversation()">
+      <i data-lucide="pencil" style="width:14px;height:14px"></i>
+      <span>Renommer</span>
+    </button>
+    <button class="ctx-item danger" onclick="confirmDeleteConversation()">
+      <i data-lucide="trash-2" style="width:14px;height:14px"></i>
+      <span>Supprimer</span>
+    </button>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop" onclick="if(event.target===this)closeModal('settingsModal')">
     <div class="modal">
-      <h2>Connexion au modèle Kaggle</h2>
+      <div class="modal-head">
+        <h2>Connexion au backend GPU</h2>
+        <button class="icon-btn" onclick="closeModal('settingsModal')">
+          <i data-lucide="x" style="width:16px;height:16px"></i>
+        </button>
+      </div>
       <div class="field">
-        <label>URL du tunnel Ollama (Kaggle)</label>
+        <label>URL du tunnel Ollama (Kaggle / Colab)</label>
         <input id="cfgUrl" placeholder="https://xxxx.trycloudflare.com" />
       </div>
       <div class="field">
-        <label>Token secret (optionnel)</label>
+        <label>Token secret Bearer (optionnel)</label>
         <input id="cfgToken" type="password" placeholder="Laissez vide si non protégé" />
       </div>
       <div class="field">
         <label>Modèle par défaut</label>
-        <input id="cfgModel" placeholder="hf.co/bartowski/mlabonne_Qwen3-14B-abliterated-GGUF:Q4_K_M" />
+        <input id="cfgModel" placeholder="hf.co/mradermacher/DeepHat-V1-7B-GGUF:Q4_K_M" />
       </div>
-      <div class="row" style="justify-content:flex-end;margin-top:6px">
-        <button class="btn-ghost" onclick="closeSettings()">Annuler</button>
+      <div class="row-end" style="margin-top:4px">
+        <button class="btn-ghost" onclick="closeModal('settingsModal')">Annuler</button>
         <button class="btn-primary" onclick="saveSettings()">Enregistrer &amp; Tester</button>
       </div>
     </div>
   </div>
 
-  <div id="profilesModal" class="modal-backdrop" onclick="if(event.target===this)closeProfiles()">
+  <!-- Profiles Modal -->
+  <div id="profilesModal" class="modal-backdrop" onclick="if(event.target===this)closeModal('profilesModal')">
     <div class="modal" style="max-width:560px">
-      <div class="row" style="justify-content:space-between">
+      <div class="modal-head">
         <h2>Profils &amp; Prompts système</h2>
         <button class="btn-ghost" onclick="newProfileForm()">+ Nouveau</button>
       </div>
-      <div id="profileChips" class="profile-list"></div>
+      <div id="profileChips" class="profile-chips"></div>
       <div class="field">
         <label>Nom du profil</label>
-        <input id="profName" placeholder="Ex: Cybersécurité & Python" />
+        <input id="profName" placeholder="Ex : Cybersécurité & Python" />
       </div>
       <div class="field">
         <label>Prompt système injecté</label>
         <textarea id="profPrompt" placeholder="Définissez le rôle, les règles et le niveau technique attendu..."></textarea>
       </div>
-      <div class="row" style="justify-content:space-between;margin-top:6px">
+      <div class="row-between" style="margin-top:4px">
         <button id="profDelBtn" class="btn-ghost" style="color:var(--danger)" onclick="deleteProfileItem()">Supprimer</button>
-        <div class="row">
-          <button class="btn-ghost" onclick="closeProfiles()">Fermer</button>
-          <button class="btn-primary" onclick="saveProfile()">Enregistrer le profil</button>
+        <div class="row-end">
+          <button class="btn-ghost" onclick="closeModal('profilesModal')">Fermer</button>
+          <button class="btn-primary" onclick="saveProfile()">Enregistrer</button>
         </div>
       </div>
     </div>
   </div>
 
-  <div id="docsModal" class="modal-backdrop" onclick="if(event.target===this)closeDocs()">
+  <!-- Documents PDF (RAG) Modal -->
+  <div id="docsModal" class="modal-backdrop" onclick="if(event.target===this)closeModal('docsModal')">
     <div class="modal" style="max-width:560px">
-      <div class="row" style="justify-content:space-between">
+      <div class="modal-head">
         <h2>Bibliothèque PDF (RAG)</h2>
         <label class="btn-primary" style="cursor:pointer">
-          + Importer PDF
+          <i data-lucide="upload" style="width:14px;height:14px"></i>
+          <span>Importer PDF</span>
           <input id="pdfInput" type="file" accept=".pdf" style="display:none" onchange="uploadPdf(event)" />
         </label>
       </div>
-      <div id="docStatus" style="font-size:13px;color:var(--muted)">Les PDF sont découpés et stockés localement dans PostgreSQL (pgvector).</div>
-      <div id="docsList" style="max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:8px"></div>
-      <div class="row" style="justify-content:flex-end;margin-top:6px">
-        <button class="btn-ghost" onclick="closeDocs()">Fermer</button>
+      <div id="docStatus" style="font-size:12.5px;color:var(--muted)">
+        Les PDF sont découpés et indexés localement dans PostgreSQL (pgvector).
+      </div>
+      <div id="docsList" style="max-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:8px"></div>
+      <div class="row-end" style="margin-top:4px">
+        <button class="btn-ghost" onclick="closeModal('docsModal')">Fermer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Expanded Code Modal -->
+  <div id="codeModal" class="modal-backdrop" onclick="if(event.target===this)closeModal('codeModal')">
+    <div class="modal wide">
+      <div class="modal-head">
+        <h2 id="codeModalTitle">Code</h2>
+        <div class="row-end">
+          <button id="codeModalCopy" class="btn-ghost">Copier</button>
+          <button class="icon-btn" onclick="closeModal('codeModal')">
+            <i data-lucide="x" style="width:16px;height:16px"></i>
+          </button>
+        </div>
+      </div>
+      <div class="code-card" style="margin:0;flex:1;overflow:auto">
+        <pre style="margin:0"><code id="codeModalBody"></code></pre>
       </div>
     </div>
   </div>
@@ -993,195 +1843,212 @@
     let messages = [];
     let streaming = false;
     let currentAbort = null;
+    let ctxConvId = null;
+    let editingMsgIdx = null;
+    let lastTokPerSec = null;
 
-    function toggleSidebar() {
-      const sb = document.getElementById("sidebar");
-      const openBtn = document.getElementById("openSidebarBtn");
-      sb.classList.toggle("hidden");
-      openBtn.style.display = sb.classList.contains("hidden") ? "grid" : "none";
+    function renderIcons() {
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function escapeHtml(text) {
+      return String(text || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function formatModelLabel(raw) {
+      if (!raw) return "Aucun modèle";
+      const last = raw.split("/").pop() || raw;
+      return last
+        .replace(/-GGUF(:.*)?$/i, "")
+        .replace(/^WhiteRabbitNeo_/, "")
+        .replace(/^mlabonne_/, "");
+    }
+
+    function formatTime(iso) {
+      if (!iso) return "";
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return "";
+      return d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    }
+
+    function dateGroupFor(iso) {
+      if (!iso) return "Plus ancien";
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return "Plus ancien";
+      const now = new Date();
+      const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const diffDays = Math.floor((startToday - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+      if (diffDays <= 0) return "Aujourd'hui";
+      if (diffDays === 1) return "Hier";
+      if (diffDays <= 7) return "Cette semaine";
+      return "Plus ancien";
     }
 
     function autoGrow(el) {
-      el.style.height = "26px";
-      el.style.height = Math.min(el.scrollHeight, 160) + "px";
+      el.style.height = "36px";
+      el.style.height = Math.min(el.scrollHeight, 180) + "px";
+    }
+
+    /* Sidebar responsive & collapse */
+    function isMobile() {
+      return window.innerWidth <= 860;
+    }
+
+    function updateSidebarButton() {
+      const sb = document.getElementById("sidebar");
+      const openBtn = document.getElementById("openSidebarBtn");
+      if (isMobile()) {
+        openBtn.style.display = "grid";
+      } else {
+        openBtn.style.display = sb.classList.contains("collapsed") ? "grid" : "none";
+      }
+    }
+
+    function toggleSidebar() {
+      const sb = document.getElementById("sidebar");
+      const bd = document.getElementById("sidebarBackdrop");
+      if (isMobile()) {
+        const opening = !sb.classList.contains("mobile-open");
+        sb.classList.toggle("mobile-open", opening);
+        bd.classList.toggle("open", opening);
+      } else {
+        sb.classList.toggle("collapsed");
+      }
+      updateSidebarButton();
+    }
+
+    function closeMobileSidebar() {
+      document.getElementById("sidebar").classList.remove("mobile-open");
+      document.getElementById("sidebarBackdrop").classList.remove("open");
+    }
+
+    window.addEventListener("resize", updateSidebarButton);
+
+    /* Keyboard shortcuts */
+    document.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        const sb = document.getElementById("sidebar");
+        if (isMobile()) {
+          sb.classList.add("mobile-open");
+          document.getElementById("sidebarBackdrop").classList.add("open");
+        } else {
+          sb.classList.remove("collapsed");
+          updateSidebarButton();
+        }
+        document.getElementById("searchInput").focus();
+      }
+      if (e.key === "Escape") {
+        closeAllPopovers();
+        closeContextMenu();
+        document.querySelectorAll(".modal-backdrop.open").forEach((m) => m.classList.remove("open"));
+      }
+    });
+
+    /* Popovers & Modals */
+    function closeAllPopovers() {
+      document.querySelectorAll(".popover.open").forEach((p) => p.classList.remove("open"));
+    }
+
+    function toggleDropdown(id, ev) {
+      ev.stopPropagation();
+      const target = document.getElementById(id);
+      const wasOpen = target.classList.contains("open");
+      closeAllPopovers();
+      closeContextMenu();
+      if (!wasOpen) target.classList.add("open");
+    }
+
+    function closeContextMenu() {
+      document.getElementById("convCtxMenu").classList.remove("open");
+    }
+
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".popover-anchor")) closeAllPopovers();
+      if (!e.target.closest("#convCtxMenu") && !e.target.closest(".hist-menu-btn")) closeContextMenu();
+    });
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove("open");
+    }
+
+    /* Controls: RAG, Thinking, Models, Profiles */
+    function toggleRag() {
+      useRag = !useRag;
+      document.getElementById("ragPillBtn").classList.toggle("active", useRag);
     }
 
     function toggleThink() {
       think = !think;
-      document.getElementById("thinkStateText").textContent = think ? "ON" : "OFF";
-      document.getElementById("thinkChipBtn").classList.toggle("active", think);
-      renderModelPopover();
+      document.getElementById("thinkPillBtn").classList.toggle("active", think);
     }
-
-    function toggleRag() {
-      useRag = !useRag;
-      document.getElementById("ragStateText").textContent = useRag ? "ON" : "OFF";
-      document.getElementById("ragChipBtn").classList.toggle("active", useRag);
-    }
-
-    function escapeHtml(text) {
-      return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    }
-
-    function formatModelLabel(raw) {
-      if (!raw) return "Assistant";
-      const last = raw.split("/").pop() || raw;
-      return last.replace(/-GGUF(:.*)?$/i, "").replace(/^WhiteRabbitNeo_/, "");
-    }
-
-    function renderMarkdown(text) {
-      if (window.marked) return marked.parse(text || "");
-      return "<pre style='white-space:pre-wrap;background:transparent;border:none;padding:0'>" + escapeHtml(text || "") + "</pre>";
-    }
-
-    function enhanceCodeBlocks(root) {
-      const dlIcon = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v8"/><path d="m8 12 4 4 4-4"/></svg>`;
-      const copyIcon = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`;
-      const checkIcon = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`;
-
-      root.querySelectorAll("pre").forEach((pre) => {
-        if (pre.parentElement?.classList.contains("code-card")) return;
-        const codeEl = pre.querySelector("code");
-        if (codeEl && window.hljs && !codeEl.dataset.highlighted) {
-          window.hljs.highlightElement(codeEl);
-        }
-
-        const langMatch = (codeEl?.className || "").match(/language-([a-z0-9_+-]+)/i);
-        const rawLang = langMatch ? langMatch[1] : "Code";
-        const langLabel = rawLang.charAt(0).toUpperCase() + rawLang.slice(1);
-
-        const card = document.createElement("div");
-        card.className = "code-card";
-
-        const head = document.createElement("div");
-        head.className = "code-head";
-        head.innerHTML = `<span>${escapeHtml(langLabel)}</span>`;
-
-        const actions = document.createElement("div");
-        actions.className = "code-actions";
-
-        const dlBtn = document.createElement("button");
-        dlBtn.className = "code-icon-btn";
-        dlBtn.title = "Télécharger";
-        dlBtn.innerHTML = dlIcon;
-        dlBtn.onclick = () => {
-          const text = codeEl?.innerText || pre.innerText;
-          const extMap = { python: "py", bash: "sh", sh: "sh", javascript: "js", typescript: "ts", sql: "sql", json: "json", html: "html", css: "css" };
-          const ext = extMap[rawLang.toLowerCase()] || "txt";
-          const a = document.createElement("a");
-          a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-          a.download = `snippet.${ext}`;
-          a.click();
-          URL.revokeObjectURL(a.href);
-        };
-
-        const cpBtn = document.createElement("button");
-        cpBtn.className = "code-icon-btn";
-        cpBtn.title = "Copier";
-        cpBtn.innerHTML = copyIcon;
-        cpBtn.onclick = () => {
-          const text = codeEl?.innerText || pre.innerText;
-          navigator.clipboard.writeText(text);
-          cpBtn.innerHTML = checkIcon;
-          cpBtn.style.color = "var(--accent)";
-          setTimeout(() => {
-            cpBtn.innerHTML = copyIcon;
-            cpBtn.style.color = "";
-          }, 1500);
-        };
-
-        actions.appendChild(dlBtn);
-        actions.appendChild(cpBtn);
-        head.appendChild(actions);
-
-        pre.parentNode.insertBefore(card, pre);
-        card.appendChild(head);
-        card.appendChild(pre);
-      });
-    }
-
-    function toggleModelMenu(ev) {
-      ev.stopPropagation();
-      document.getElementById("modelPopover").classList.toggle("open");
-    }
-
-    document.addEventListener("click", (e) => {
-      const pop = document.getElementById("modelPopover");
-      if (pop && !pop.contains(e.target)) pop.classList.remove("open");
-    });
 
     function selectModel(name) {
       selectedModel = name;
       document.getElementById("modelPillLabel").textContent = formatModelLabel(name);
-      document.getElementById("modelPopover").classList.remove("open");
+      document.getElementById("monitorModel").textContent = formatModelLabel(name);
+      closeAllPopovers();
       renderModelPopover();
     }
 
     function renderModelPopover() {
       const pop = document.getElementById("modelPopover");
-      const chatModels = models.filter((m) => !m.startsWith("bge-m3"));
+      const chatModels = models.filter((m) => !m.toLowerCase().startsWith("bge-m3"));
       const list = chatModels.length ? chatModels : models;
-      pop.innerHTML =
-        list
-          .map(
-            (m) => `
+      if (!list.length) {
+        pop.innerHTML = `<div style="padding:10px;font-size:12.5px;color:var(--muted)">Aucun modèle détecté</div>`;
+        return;
+      }
+      pop.innerHTML = list
+        .map(
+          (m) => `
           <button class="pop-item" onclick="selectModel('${m.replace(/'/g, "\\'")}')">
-            <div>
-              <div class="pop-title">${escapeHtml(formatModelLabel(m))}</div>
-              <div class="pop-sub">${escapeHtml(m.split("/").pop())}</div>
+            <div class="pop-item-main">
+              <div class="pop-item-title">${escapeHtml(formatModelLabel(m))}</div>
+              <div class="pop-item-sub">${escapeHtml(m.split("/").pop())}</div>
             </div>
-            ${m === selectedModel ? '<span style="color:var(--accent)">✓</span>' : ""}
+            ${m === selectedModel ? '<span style="color:var(--accent);font-weight:700">✓</span>' : ""}
           </button>`
+        )
+        .join("");
+    }
+
+    function renderProfilePopover() {
+      const pop = document.getElementById("profilePopover");
+      pop.innerHTML =
+        profiles
+          .map(
+            (p) => `
+            <button class="pop-item" onclick="selectProfile(${p.id})">
+              <div class="pop-item-main">
+                <div class="pop-item-title">${escapeHtml(p.name)}</div>
+                <div class="pop-item-sub">${escapeHtml(p.system_prompt ? p.system_prompt.slice(0, 48) : "Aucun prompt système")}</div>
+              </div>
+              ${p.id === selectedProfileId ? '<span style="color:var(--accent);font-weight:700">✓</span>' : ""}
+            </button>`
           )
           .join("") +
-        `<div class="pop-divider"></div>
-         <button class="pop-item" onclick="toggleThink()">
-           <div>
-             <div class="pop-title">Niveau de réflexion</div>
-             <div class="pop-sub">${think ? "Activé (raisonnement détaillé)" : "Désactivé (réponse directe)"}</div>
-           </div>
-           <span style="color:${think ? "var(--accent)" : "var(--muted)"}">${think ? "ON" : "OFF"}</span>
+        `<div class="pop-sep"></div>
+         <button class="pop-item" onclick="closeAllPopovers();openProfiles()">
+           <div class="pop-item-title" style="color:var(--accent)">+ Gérer les profils…</div>
          </button>`;
     }
 
-    async function refreshHealthAndModels() {
-      const pill = document.getElementById("statusPill");
-      const res = await fetch("/api/models").then((r) => r.json()).catch(() => ({ online: false, models: [] }));
-      models = res.models || [];
-      if (!selectedModel || !models.includes(selectedModel)) {
-        selectedModel = models.find((m) => !m.startsWith("bge-m3")) || models[0] || "";
-      }
-      document.getElementById("modelPillLabel").textContent = formatModelLabel(selectedModel);
-      renderModelPopover();
-      if (res.online) {
-        pill.className = "pill live";
-        pill.innerHTML = '<span class="dot"></span>Live · Kaggle GPU';
-      } else {
-        pill.className = "pill offline";
-        pill.innerHTML = '<span class="dot"></span>Hors ligne';
-      }
-    }
-
-    async function loadProfiles() {
-      profiles = await fetch("/api/profiles").then((r) => r.json()).catch(() => []);
-      if (!selectedProfileId && profiles.length) {
-        selectedProfileId = profiles[0].id;
-      }
-      updateProfileChip();
-    }
-
-    function updateProfileChip() {
+    function updateProfileUi() {
       const p = profiles.find((x) => x.id === selectedProfileId) || profiles[0];
       document.getElementById("activeProfileName").textContent = p ? p.name : "Général";
-      document.getElementById("profileChipBtn").classList.toggle("active", Boolean(p && p.system_prompt));
+      document.getElementById("profilePillBtn").classList.toggle("active", Boolean(p && p.system_prompt));
+      renderProfilePopover();
     }
 
-    async function cycleProfile() {
-      if (!profiles.length) return;
-      const idx = profiles.findIndex((x) => x.id === selectedProfileId);
-      const next = profiles[(idx + 1) % profiles.length];
-      selectedProfileId = next.id;
-      updateProfileChip();
+    async function selectProfile(id) {
+      selectedProfileId = id;
+      updateProfileUi();
+      closeAllPopovers();
       if (currentId) {
         await fetch(`/api/conversations/${currentId}/profile`, {
           method: "PATCH",
@@ -1191,6 +2058,66 @@
         const conv = conversations.find((c) => c.id === currentId);
         if (conv) conv.profile_id = selectedProfileId;
       }
+    }
+
+    /* Monitoring (Real Backend Data Only) */
+    function setOnlineUi(online, ollamaUrl, dbOk) {
+      const dot = document.getElementById("monitorDot");
+      const badge = document.getElementById("monitorBadge");
+      const title = document.getElementById("monitorTitle");
+      const hostEl = document.getElementById("monitorHost");
+      const dbEl = document.getElementById("monitorDb");
+
+      dot.classList.toggle("online", online);
+      badge.classList.toggle("online", online);
+      badge.textContent = online ? "En ligne" : "Hors ligne";
+      title.textContent = online ? "GPU connecté" : "Tunnel hors ligne";
+
+      if (ollamaUrl) {
+        try {
+          const u = new URL(ollamaUrl);
+          hostEl.textContent = u.host;
+          hostEl.title = ollamaUrl;
+        } catch {
+          hostEl.textContent = ollamaUrl;
+        }
+      }
+      if (dbOk !== undefined) {
+        dbEl.textContent = dbOk ? "Connecté" : "Erreur";
+        dbEl.style.color = dbOk ? "var(--accent)" : "var(--danger)";
+      }
+    }
+
+    function updateTpsUi(tps) {
+      if (tps != null && !Number.isNaN(Number(tps))) {
+        lastTokPerSec = Number(tps).toFixed(1);
+        document.getElementById("monitorTps").textContent = `${lastTokPerSec} tok/s`;
+      }
+    }
+
+    async function refreshAllStatus() {
+      const [healthRes, modelsRes] = await Promise.all([
+        fetch("/api/health").then((r) => r.json()).catch(() => ({ db: "error", ollama: false, ollama_url: "" })),
+        fetch("/api/models").then((r) => r.json()).catch(() => ({ online: false, models: [] })),
+      ]);
+
+      models = modelsRes.models || [];
+      if (!selectedModel || !models.includes(selectedModel)) {
+        selectedModel = models.find((m) => !m.toLowerCase().startsWith("bge-m3")) || models[0] || "";
+      }
+      document.getElementById("modelPillLabel").textContent = formatModelLabel(selectedModel);
+      document.getElementById("monitorModel").textContent = formatModelLabel(selectedModel);
+      renderModelPopover();
+
+      const online = Boolean(modelsRes.online || healthRes.ollama);
+      setOnlineUi(online, healthRes.ollama_url, healthRes.db === "ok");
+    }
+
+    /* Conversations */
+    async function loadProfiles() {
+      profiles = await fetch("/api/profiles").then((r) => r.json()).catch(() => []);
+      if (!selectedProfileId && profiles.length) selectedProfileId = profiles[0].id;
+      updateProfileUi();
     }
 
     async function loadConversations() {
@@ -1204,18 +2131,87 @@
     }
 
     function renderHistory() {
-      document.getElementById("hist").innerHTML = conversations
+      const query = (document.getElementById("searchInput")?.value || "").trim().toLowerCase();
+      const filtered = query
+        ? conversations.filter((c) => (c.title || "").toLowerCase().includes(query))
+        : conversations;
+
+      const el = document.getElementById("hist");
+      if (!filtered.length) {
+        el.innerHTML = `<div style="padding:14px 10px;font-size:12.5px;color:var(--muted);text-align:center">${
+          query ? "Aucun résultat" : "Aucune discussion"
+        }</div>`;
+        return;
+      }
+
+      const order = ["Aujourd'hui", "Hier", "Cette semaine", "Plus ancien"];
+      const groups = {};
+      for (const c of filtered) {
+        const g = dateGroupFor(c.updated_at || c.created_at);
+        if (!groups[g]) groups[g] = [];
+        groups[g].push(c);
+      }
+
+      el.innerHTML = order
+        .filter((g) => groups[g]?.length)
         .map(
-          (c) => `
-          <div class="hist-item ${c.id === currentId ? "active" : ""}" onclick="selectConversation(${c.id})">
-            <span class="hist-title">${escapeHtml(c.title)}</span>
-            <button class="hist-del" title="Supprimer" onclick="event.stopPropagation();deleteConversation(${c.id})">✕</button>
+          (g) => `
+          <div class="hist-group">
+            <div class="hist-group-label">
+              <i data-lucide="calendar" style="width:12px;height:12px"></i>
+              <span>${g}</span>
+            </div>
+            ${groups[g]
+              .map(
+                (c) => `
+                <div class="hist-item ${c.id === currentId ? "active" : ""}" onclick="selectConversation(${c.id})">
+                  <i data-lucide="message-square" class="hist-icon" style="width:14px;height:14px"></i>
+                  <span class="hist-title" title="${escapeHtml(c.title)}">${escapeHtml(c.title)}</span>
+                  <button class="hist-menu-btn" title="Options" onclick="openContextMenu(event, ${c.id})">
+                    <i data-lucide="more-vertical" style="width:14px;height:14px"></i>
+                  </button>
+                </div>`
+              )
+              .join("")}
           </div>`
         )
         .join("");
+
+      renderIcons();
+    }
+
+    function openContextMenu(ev, convId) {
+      ev.stopPropagation();
+      ctxConvId = convId;
+      const menu = document.getElementById("convCtxMenu");
+      const rect = ev.currentTarget.getBoundingClientRect();
+      menu.style.top = Math.min(rect.bottom + 4, window.innerHeight - 100) + "px";
+      menu.style.left = Math.min(rect.left - 120, window.innerWidth - 180) + "px";
+      menu.classList.add("open");
+    }
+
+    async function promptRenameConversation() {
+      closeContextMenu();
+      const conv = conversations.find((c) => c.id === ctxConvId);
+      if (!conv) return;
+      const next = window.prompt("Nouveau titre de la discussion :", conv.title);
+      if (!next || !next.trim()) return;
+      await fetch(`/api/conversations/${ctxConvId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: next.trim() }),
+      });
+      await loadConversations();
+    }
+
+    async function confirmDeleteConversation() {
+      closeContextMenu();
+      if (!ctxConvId) return;
+      await deleteConversation(ctxConvId);
     }
 
     async function createNewChat() {
+      closeMobileSidebar();
       const conv = await fetch("/api/conversations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1223,18 +2219,24 @@
       }).then((r) => r.json());
       currentId = conv.id;
       messages = [];
+      editingMsgIdx = null;
       await loadConversations();
       renderChat();
+      document.getElementById("prompt").focus();
     }
 
     async function selectConversation(id) {
+      closeMobileSidebar();
       currentId = id;
+      editingMsgIdx = null;
       const conv = conversations.find((c) => c.id === id);
       if (conv && conv.profile_id) {
         selectedProfileId = conv.profile_id;
-        updateProfileChip();
+        updateProfileUi();
       }
       messages = await fetch(`/api/conversations/${id}/messages`).then((r) => r.json()).catch(() => []);
+      const lastWithTps = [...messages].reverse().find((m) => m.tok_per_sec);
+      if (lastWithTps) updateTpsUi(lastWithTps.tok_per_sec);
       renderHistory();
       renderChat();
     }
@@ -1248,62 +2250,278 @@
       await loadConversations();
     }
 
+    /* Markdown & Code Blocks */
+    function renderMarkdown(text) {
+      if (window.marked) return marked.parse(text || "");
+      return "<pre style='white-space:pre-wrap;background:transparent;border:none;padding:0'>" + escapeHtml(text || "") + "</pre>";
+    }
+
+    function openExpandedCode(lang, codeText) {
+      document.getElementById("codeModalTitle").textContent = lang;
+      const bodyEl = document.getElementById("codeModalBody");
+      bodyEl.className = lang !== "Code" ? `language-${lang.toLowerCase()}` : "";
+      bodyEl.textContent = codeText;
+      delete bodyEl.dataset.highlighted;
+      if (window.hljs) window.hljs.highlightElement(bodyEl);
+      const cpBtn = document.getElementById("codeModalCopy");
+      cpBtn.textContent = "Copier";
+      cpBtn.onclick = () => {
+        navigator.clipboard.writeText(codeText);
+        cpBtn.textContent = "Copié ✓";
+        setTimeout(() => (cpBtn.textContent = "Copier"), 1500);
+      };
+      document.getElementById("codeModal").classList.add("open");
+    }
+
+    function enhanceCodeBlocks(root) {
+      let added = false;
+      root.querySelectorAll("pre").forEach((pre) => {
+        if (pre.parentElement?.classList.contains("code-card")) return;
+        const codeEl = pre.querySelector("code");
+        if (codeEl && window.hljs && !codeEl.dataset.highlighted) {
+          try {
+            window.hljs.highlightElement(codeEl);
+          } catch {}
+        }
+
+        const langMatch = (codeEl?.className || "").match(/language-([a-z0-9_+-]+)/i);
+        const rawLang = langMatch ? langMatch[1] : "Code";
+        const langLabel = rawLang.charAt(0).toUpperCase() + rawLang.slice(1);
+
+        const card = document.createElement("div");
+        card.className = "code-card";
+
+        const head = document.createElement("div");
+        head.className = "code-head";
+        head.innerHTML = `<span class="code-lang"><i data-lucide="code-2" style="width:13px;height:13px"></i><span>${escapeHtml(langLabel)}</span></span>`;
+
+        const actions = document.createElement("div");
+        actions.className = "code-actions";
+
+        const cpBtn = document.createElement("button");
+        cpBtn.className = "code-btn";
+        cpBtn.title = "Copier le code";
+        cpBtn.innerHTML = `<i data-lucide="copy" style="width:13px;height:13px"></i><span>Copier</span>`;
+        cpBtn.onclick = () => {
+          navigator.clipboard.writeText(codeEl?.innerText || pre.innerText);
+          cpBtn.innerHTML = `<i data-lucide="check" style="width:13px;height:13px;color:var(--accent)"></i><span style="color:var(--accent)">Copié</span>`;
+          renderIcons();
+          setTimeout(() => {
+            cpBtn.innerHTML = `<i data-lucide="copy" style="width:13px;height:13px"></i><span>Copier</span>`;
+            renderIcons();
+          }, 1500);
+        };
+
+        const dlBtn = document.createElement("button");
+        dlBtn.className = "code-btn";
+        dlBtn.title = "Télécharger le snippet";
+        dlBtn.innerHTML = `<i data-lucide="download" style="width:13px;height:13px"></i>`;
+        dlBtn.onclick = () => {
+          const text = codeEl?.innerText || pre.innerText;
+          const extMap = { python: "py", bash: "sh", sh: "sh", javascript: "js", typescript: "ts", sql: "sql", json: "json", html: "html", css: "css" };
+          const ext = extMap[rawLang.toLowerCase()] || "txt";
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+          a.download = `snippet.${ext}`;
+          a.click();
+          URL.revokeObjectURL(a.href);
+        };
+
+        const expBtn = document.createElement("button");
+        expBtn.className = "code-btn";
+        expBtn.title = "Agrandir";
+        expBtn.innerHTML = `<i data-lucide="maximize-2" style="width:13px;height:13px"></i>`;
+        expBtn.onclick = () => openExpandedCode(langLabel, codeEl?.innerText || pre.innerText);
+
+        actions.append(cpBtn, dlBtn, expBtn);
+        head.appendChild(actions);
+
+        pre.parentNode.insertBefore(card, pre);
+        card.appendChild(head);
+        card.appendChild(pre);
+        added = true;
+      });
+      if (added) renderIcons();
+      root.querySelectorAll("table").forEach((table) => {
+        if (table.parentElement?.classList.contains("table-wrap")) return;
+        const wrap = document.createElement("div");
+        wrap.className = "table-wrap";
+        table.parentNode.insertBefore(wrap, table);
+        wrap.appendChild(table);
+      });
+      renderIcons();
+    }
+
+    function quickPrompt(text) {
+      document.getElementById("prompt").value = text;
+      sendMessage();
+    }
+
+    /* Render Chat */
     function renderChat() {
-      const stage = document.getElementById("stage");
       const el = document.getElementById("chat");
       if (!messages.length) {
-        stage.classList.add("empty");
-        el.innerHTML = `<h1 class="hero-title">Par quoi voulez-vous commencer ?</h1>`;
+        el.innerHTML = `
+          <div class="empty-hero">
+            <div class="hero-icon">
+              <i data-lucide="sparkles" style="width:22px;height:22px"></i>
+            </div>
+            <h1 class="hero-title">Par quoi voulez-vous commencer ?</h1>
+            <p class="hero-sub">Espace d'inférence privé et RAG local connecté à votre backend GPU distant.</p>
+            <div class="starter-grid">
+              <div class="starter-card" onclick="quickPrompt('Explique les bonnes pratiques essentielles pour sécuriser une API FastAPI.')">
+                <b>Sécuriser une API</b>
+                <span>OWASP, authentification, validation et headers HTTP.</span>
+              </div>
+              <div class="starter-card" onclick="quickPrompt('Écris un script Python asynchrone propre avec httpx et gestion des timeouts.')">
+                <b>Code Python moderne</b>
+                <span>Structure typée, asynchrone et robuste.</span>
+              </div>
+              <div class="starter-card" onclick="quickPrompt('Résume les points clés de mes documents PDF indexés.')">
+                <b>Analyser mes PDF</b>
+                <span>Recherche sémantique locale avec citations de pages.</span>
+              </div>
+            </div>
+          </div>`;
+        renderIcons();
         return;
       }
-      stage.classList.remove("empty");
-      const sparkIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="var(--accent)"><path d="M12 2L14.6 9.4L22 12L14.6 14.6L12 22L9.4 14.6L2 12L9.4 9.4L12 2Z"/></svg>`;
-      const copyIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`;
-      const trashIcon = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`;
+
       el.innerHTML = messages
-        .map(
-          (m, i) => `
-          <div class="msg-wrap ${m.role}">
-            ${m.role === "assistant" ? `<div class="msg-role assistant">${sparkIcon}<span>${escapeHtml(formatModelLabel(m.model || selectedModel))}</span></div>` : ""}
-            <div class="msg ${m.role}">${m.role === "assistant" ? renderMarkdown(m.content) : escapeHtml(m.content)}</div>
-            <div class="msg-actions" style="${m.role === "assistant" ? "justify-content:flex-start" : ""}">
-              ${m.role === "user" ? `<button class="msg-act" onclick="resendMessage(${i})">↻ Renvoyer</button>` : ""}
-              <button class="msg-act" title="Copier toute la réponse" onclick="copyFullMessage(${i}, this)">${copyIcon}</button>
-              <button class="msg-act del" title="Supprimer" onclick="deleteMessage(${i})">${trashIcon}</button>
-            </div>
-          </div>`
-        )
+        .map((m, i) => {
+          const isUser = m.role === "user";
+          const isEditing = isUser && editingMsgIdx === i;
+          const timeStr = formatTime(m.created_at);
+          const isLastStreaming = streaming && i === messages.length - 1 && !isUser;
+
+          let bodyHtml = "";
+          if (isEditing) {
+            bodyHtml = `
+              <div class="inline-edit">
+                <textarea id="inlineEditInput">${escapeHtml(m.content)}</textarea>
+                <div class="row-end">
+                  <button class="btn-ghost" onclick="cancelEdit()">Annuler</button>
+                  <button class="btn-primary" onclick="submitEdit(${i})">Enregistrer &amp; Renvoyer</button>
+                </div>
+              </div>`;
+          } else if (isUser) {
+            bodyHtml = `<div class="msg-bubble user">${escapeHtml(m.content)}</div>`;
+          } else if (m._loading) {
+            bodyHtml = `
+              <div class="msg-bubble assistant">
+                <div class="typing-dots">
+                  <span class="typing-dot"></span>
+                  <span class="typing-dot"></span>
+                  <span class="typing-dot"></span>
+                  <span style="margin-left:4px">Génération en cours…</span>
+                </div>
+              </div>`;
+          } else if (m._error) {
+            bodyHtml = `
+              <div class="error-alert">
+                <div class="error-alert-head">
+                  <i data-lucide="alert-triangle" style="width:16px;height:16px"></i>
+                  <span>${escapeHtml(m.content)}</span>
+                </div>
+                <div class="error-alert-actions">
+                  <button class="btn-ghost" style="padding:5px 11px;font-size:12px" onclick="regenerateFrom(${i})">
+                    <i data-lucide="rotate-cw" style="width:12px;height:12px"></i>
+                    <span>Réessayer</span>
+                  </button>
+                  <button class="btn-ghost" style="padding:5px 11px;font-size:12px" onclick="openSettings()">
+                    <i data-lucide="settings" style="width:12px;height:12px"></i>
+                    <span>Vérifier le tunnel</span>
+                  </button>
+                </div>
+              </div>`;
+          } else {
+            bodyHtml = `<div class="msg-bubble assistant ${isLastStreaming ? "stream-cursor" : ""}">${renderMarkdown(m.content)}</div>`;
+          }
+
+          const actionsHtml = isUser
+            ? `
+              <button class="msg-act" title="Modifier" onclick="startEdit(${i})"><i data-lucide="pencil" style="width:12px;height:12px"></i><span>Modifier</span></button>
+              <button class="msg-act" title="Renvoyer" onclick="resendMessage(${i})"><i data-lucide="rotate-cw" style="width:12px;height:12px"></i><span>Renvoyer</span></button>
+              <button class="msg-act" title="Copier" onclick="copyFullMessage(${i}, this)"><i data-lucide="copy" style="width:12px;height:12px"></i></button>
+              <button class="msg-act del" title="Supprimer" onclick="deleteMessage(${i})"><i data-lucide="trash-2" style="width:12px;height:12px"></i></button>`
+            : `
+              <button class="msg-act" title="Copier toute la réponse" onclick="copyFullMessage(${i}, this)"><i data-lucide="copy" style="width:12px;height:12px"></i><span>Copier</span></button>
+              <button class="msg-act" title="Régénérer la réponse" onclick="regenerateFrom(${i})"><i data-lucide="rotate-cw" style="width:12px;height:12px"></i><span>Régénérer</span></button>
+              <button class="msg-act del" title="Supprimer" onclick="deleteMessage(${i})"><i data-lucide="trash-2" style="width:12px;height:12px"></i></button>`;
+
+          const metaText = !isUser
+            ? `${escapeHtml(formatModelLabel(m.model || selectedModel))}${m.tok_per_sec ? ` · ${Number(m.tok_per_sec).toFixed(1)} tok/s` : ""}${timeStr ? ` · ${timeStr}` : ""}`
+            : timeStr;
+
+          if (isUser) {
+            return `
+              <div class="msg-row user">
+                <div class="msg-col">
+                  ${bodyHtml}
+                  <div class="msg-foot">
+                    ${metaText ? `<span class="msg-meta">${metaText}</span>` : ""}
+                    <div class="msg-actions">${actionsHtml}</div>
+                  </div>
+                </div>
+                <div class="avatar user"><i data-lucide="user" style="width:15px;height:15px"></i></div>
+              </div>`;
+          }
+
+          return `
+            <div class="msg-row assistant">
+              <div class="avatar assistant"><i data-lucide="sparkles" style="width:15px;height:15px"></i></div>
+              <div class="msg-col">
+                ${bodyHtml}
+                <div class="msg-foot">
+                  <span class="msg-meta">${metaText}</span>
+                  <div class="msg-actions">${actionsHtml}</div>
+                </div>
+              </div>
+            </div>`;
+        })
         .join("");
 
       enhanceCodeBlocks(el);
+      renderIcons();
       el.scrollTop = el.scrollHeight;
     }
 
-    function setStreamingUi(active) {
-      streaming = active;
-      const btn = document.getElementById("sendBtn");
-      if (active) {
-        btn.textContent = "■";
-        btn.title = "Annuler la génération";
-        btn.classList.add("stop");
-      } else {
-        btn.textContent = "↑";
-        btn.title = "Envoyer";
-        btn.classList.remove("stop");
-      }
-    }
-
+    /* Message Actions */
     function copyFullMessage(idx, btn) {
       const msg = messages[idx];
       if (!msg) return;
       navigator.clipboard.writeText(msg.content || "");
       const orig = btn.innerHTML;
-      btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`;
-      btn.style.borderColor = "var(--accent)";
+      btn.innerHTML = `<i data-lucide="check" style="width:12px;height:12px;color:var(--accent)"></i><span style="color:var(--accent)">Copié</span>`;
+      renderIcons();
       setTimeout(() => {
         btn.innerHTML = orig;
-        btn.style.borderColor = "";
+        renderIcons();
       }, 1500);
+    }
+
+    function startEdit(idx) {
+      if (streaming) return;
+      editingMsgIdx = idx;
+      renderChat();
+      const ta = document.getElementById("inlineEditInput");
+      if (ta) ta.focus();
+    }
+
+    function cancelEdit() {
+      editingMsgIdx = null;
+      renderChat();
+    }
+
+    async function submitEdit(idx) {
+      const ta = document.getElementById("inlineEditInput");
+      const newText = (ta?.value || "").trim();
+      editingMsgIdx = null;
+      if (!newText) {
+        renderChat();
+        return;
+      }
+      await replaceAndResendFrom(idx, newText);
     }
 
     async function deleteMessage(idx) {
@@ -1315,19 +2533,53 @@
       renderChat();
     }
 
-    async function resendMessage(idx) {
+    async function replaceAndResendFrom(userIdx, newText) {
       if (streaming) return;
+      const userMsg = messages[userIdx];
+      if (!userMsg || userMsg.role !== "user") return;
+      // Delete paired assistant reply immediately after if present
+      if (messages[userIdx + 1] && messages[userIdx + 1].role === "assistant") {
+        if (messages[userIdx + 1].id) {
+          await fetch(`/api/messages/${messages[userIdx + 1].id}`, { method: "DELETE" });
+        }
+        messages.splice(userIdx + 1, 1);
+      }
+      if (userMsg.id) {
+        await fetch(`/api/messages/${userMsg.id}`, { method: "DELETE" });
+      }
+      messages.splice(userIdx, 1);
+      document.getElementById("prompt").value = newText;
+      await sendMessage();
+    }
+
+    async function resendMessage(idx) {
       const msg = messages[idx];
       if (!msg || msg.role !== "user") return;
-      const text = msg.content;
-      if (messages[idx + 1] && messages[idx + 1].role === "assistant") {
-        if (messages[idx + 1].id) await fetch(`/api/messages/${messages[idx + 1].id}`, { method: "DELETE" });
-        messages.splice(idx + 1, 1);
+      await replaceAndResendFrom(idx, msg.content);
+    }
+
+    async function regenerateFrom(assistantIdx) {
+      if (streaming) return;
+      const prevIdx = assistantIdx - 1;
+      if (prevIdx >= 0 && messages[prevIdx]?.role === "user") {
+        await replaceAndResendFrom(prevIdx, messages[prevIdx].content);
       }
-      if (msg.id) await fetch(`/api/messages/${msg.id}`, { method: "DELETE" });
-      messages.splice(idx, 1);
-      document.getElementById("prompt").value = text;
-      await sendMessage();
+    }
+
+    /* Streaming & Send / Stop */
+    function setStreamingUi(active) {
+      streaming = active;
+      const btn = document.getElementById("sendBtn");
+      if (active) {
+        btn.classList.add("stop");
+        btn.title = "Arrêter la génération";
+        btn.innerHTML = `<i data-lucide="square" style="width:14px;height:14px"></i>`;
+      } else {
+        btn.classList.remove("stop");
+        btn.title = "Envoyer";
+        btn.innerHTML = `<i data-lucide="send" style="width:16px;height:16px"></i>`;
+      }
+      renderIcons();
     }
 
     async function sendMessage() {
@@ -1346,7 +2598,11 @@
       currentAbort = new AbortController();
       setStreamingUi(true);
 
-      messages.push({ role: "user", content: text }, { role: "assistant", content: "..." });
+      const nowIso = new Date().toISOString();
+      messages.push(
+        { role: "user", content: text, created_at: nowIso },
+        { role: "assistant", content: "", _loading: true, model: selectedModel, created_at: nowIso }
+      );
       renderChat();
 
       let buf = "";
@@ -1368,6 +2624,19 @@
           signal: currentAbort.signal,
         });
 
+        if (!res.ok) {
+          let detail = `Erreur serveur local (HTTP ${res.status}).`;
+          try {
+            const errJson = await res.json();
+            if (errJson?.detail) detail = String(errJson.detail);
+          } catch {}
+          messages[messages.length - 1]._loading = false;
+          messages[messages.length - 1]._error = true;
+          messages[messages.length - 1].content = detail;
+          renderChat();
+          return;
+        }
+
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
 
@@ -1380,56 +2649,65 @@
 
           for (const line of lines) {
             if (!line.trim()) continue;
-            const d = JSON.parse(line);
+            let d;
+            try {
+              d = JSON.parse(line);
+            } catch {
+              continue;
+            }
             if (d.user_message_id) { messages[messages.length - 2].id = d.user_message_id; continue; }
             if (d.assistant_message_id) { messages[messages.length - 1].id = d.assistant_message_id; continue; }
             if (d.error) {
-              acc = `**Tunnel indisponible :** ${d.error}`;
-              if (d.tunnel_down) {
-                const pill = document.getElementById("statusPill");
-                pill.className = "pill offline";
-                pill.innerHTML = '<span class="dot"></span>Hors ligne';
-              }
-            } else if (d.message?.content) {
+              messages[messages.length - 1]._loading = false;
+              messages[messages.length - 1]._error = true;
+              messages[messages.length - 1].content = String(d.error);
+              if (d.tunnel_down) setOnlineUi(false, undefined, undefined);
+              renderChat();
+              continue;
+            }
+            if (d.message?.content) {
+              messages[messages.length - 1]._loading = false;
               acc += d.message.content;
             }
             if (d.done && d.eval_count && d.eval_duration) {
-              const tps = (d.eval_count / (d.eval_duration / 1e9)).toFixed(1);
-              document.getElementById("tokBadge").textContent = `${tps} tok/s`;
+              const tps = Number((d.eval_count / (d.eval_duration / 1e9)).toFixed(1));
+              messages[messages.length - 1].tok_per_sec = tps;
+              updateTpsUi(tps);
             }
-            messages[messages.length - 1].content = acc || "...";
-            const lastBubble = document.querySelector("#chat .msg-wrap:last-child .msg");
-            if (lastBubble) {
-              lastBubble.innerHTML = renderMarkdown(messages[messages.length - 1].content);
+            messages[messages.length - 1].content = acc;
+            const lastBubble = document.querySelector("#chat .msg-row:last-child .msg-bubble");
+            if (lastBubble && !messages[messages.length - 1]._loading) {
+              lastBubble.classList.add("stream-cursor");
+              lastBubble.innerHTML = renderMarkdown(acc);
               enhanceCodeBlocks(lastBubble);
               document.getElementById("chat").scrollTop = 1e9;
             }
           }
         }
       } catch (err) {
+        messages[messages.length - 1]._loading = false;
         if (err.name === "AbortError") {
-          messages[messages.length - 1].content = acc ? acc + "\n\n*(Génération annulée)*" : "*(Génération annulée)*";
+          messages[messages.length - 1].content = acc ? acc + "\n\n*(Génération interrompue)*" : "*(Génération interrompue)*";
         } else {
-          messages[messages.length - 1].content = "**Tunnel indisponible :** impossible de joindre le serveur local.";
+          messages[messages.length - 1]._error = true;
+          messages[messages.length - 1].content = "Impossible de joindre le serveur local ou le flux a été interrompu.";
         }
-        renderChat();
       } finally {
+        messages[messages.length - 1]._loading = false;
         currentAbort = null;
         setStreamingUi(false);
         await loadConversations();
       }
     }
 
+    /* Settings Modal */
     async function openSettings() {
+      closeMobileSidebar();
       const s = await fetch("/api/settings").then((r) => r.json());
       document.getElementById("cfgUrl").value = s.ollama_url || "";
       document.getElementById("cfgToken").value = s.has_token ? "__KEEP__" : "";
       document.getElementById("cfgModel").value = s.default_model || "";
       document.getElementById("settingsModal").classList.add("open");
-    }
-
-    function closeSettings() {
-      document.getElementById("settingsModal").classList.remove("open");
     }
 
     async function saveSettings() {
@@ -1442,18 +2720,16 @@
           default_model: document.getElementById("cfgModel").value,
         }),
       });
-      closeSettings();
-      await refreshHealthAndModels();
+      closeModal("settingsModal");
+      await refreshAllStatus();
     }
 
+    /* Profiles Modal */
     async function openProfiles() {
+      closeMobileSidebar();
       await loadProfiles();
       editProfile(selectedProfileId || profiles[0]?.id || null);
       document.getElementById("profilesModal").classList.add("open");
-    }
-
-    function closeProfiles() {
-      document.getElementById("profilesModal").classList.remove("open");
     }
 
     function renderProfileChips() {
@@ -1495,11 +2771,10 @@
       }).then((r) => r.json());
       await loadProfiles();
       if (saved.id) {
-        selectedProfileId = saved.id;
-        updateProfileChip();
+        await selectProfile(saved.id);
         editProfile(saved.id);
       }
-      closeProfiles();
+      closeModal("profilesModal");
     }
 
     async function deleteProfileItem() {
@@ -1510,8 +2785,10 @@
       else newProfileForm();
     }
 
+    /* Documents Modal (RAG) */
     async function loadDocuments() {
       documents = await fetch("/api/documents").then((r) => r.json()).catch(() => []);
+      document.getElementById("docCountBadge").textContent = String(documents.length);
       if (documents.length && !selectedDocIds.size) {
         documents.forEach((d) => selectedDocIds.add(d.id));
       }
@@ -1522,17 +2799,17 @@
       const el = document.getElementById("docsList");
       if (!el) return;
       if (!documents.length) {
-        el.innerHTML = '<div style="font-size:13px;color:var(--muted);padding:12px 0">Aucun PDF indexé pour le moment.</div>';
+        el.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:12px 0;text-align:center">Aucun PDF indexé pour le moment.</div>`;
         return;
       }
       el.innerHTML = documents
         .map(
           (d) => `
-          <div class="row" style="justify-content:space-between;padding:10px 12px;background:var(--bg);border:1px solid var(--border);border-radius:10px">
-            <label class="row" style="cursor:pointer;flex:1;min-width:0">
+          <div class="doc-row">
+            <label class="doc-label">
               <input type="checkbox" ${selectedDocIds.has(d.id) ? "checked" : ""} onchange="toggleDocSelect(${d.id}, this.checked)" />
-              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px">${escapeHtml(d.filename)}</span>
-              <span class="pill" style="font-size:11px;padding:2px 8px">${d.page_count} p. · ${d.chunk_count} blocs</span>
+              <span class="doc-name" title="${escapeHtml(d.filename)}">${escapeHtml(d.filename)}</span>
+              <span class="count-badge">${d.page_count} p. · ${d.chunk_count} blocs</span>
             </label>
             <button class="msg-act del" onclick="deleteDoc(${d.id})">Supprimer</button>
           </div>`
@@ -1546,12 +2823,9 @@
     }
 
     async function openDocs() {
+      closeMobileSidebar();
       await loadDocuments();
       document.getElementById("docsModal").classList.add("open");
-    }
-
-    function closeDocs() {
-      document.getElementById("docsModal").classList.remove("open");
     }
 
     async function uploadPdf(ev) {
@@ -1559,7 +2833,7 @@
       if (!file) return;
       const st = document.getElementById("docStatus");
       st.style.color = "var(--accent)";
-      st.textContent = `Indexation de "${file.name}" en cours (extraction + bge-m3)...`;
+      st.textContent = `Indexation de "${file.name}" en cours (extraction + bge-m3)…`;
       const form = new FormData();
       form.append("file", file);
       const res = await fetch("/api/documents", { method: "POST", body: form });
@@ -1583,7 +2857,10 @@
       await loadDocuments();
     }
 
-    refreshHealthAndModels();
+    /* Init */
+    renderIcons();
+    updateSidebarButton();
+    refreshAllStatus();
     loadDocuments();
     loadProfiles().then(loadConversations);
   </script>

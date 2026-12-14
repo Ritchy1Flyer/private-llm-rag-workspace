@@ -79,3 +79,23 @@ def test_create_profile_rejects_blank_name() -> None:
             json={"name": "   ", "system_prompt": "Test"},
         )
     assert resp.status_code == 400
+
+
+def test_format_upstream_error_hides_cloudflare_html() -> None:
+    html_524 = "<!DOCTYPE html><html><head><title>524</title></head><body>A timeout occurred</body></html>"
+    msg, tunnel_down = app_module._format_upstream_error(524, html_524, "text/html")
+    assert "524" in msg
+    assert "<html" not in msg.lower()
+    assert tunnel_down is False
+
+    msg530, down530 = app_module._format_upstream_error(530, html_524, "text/html")
+    assert "Tunnel indisponible" in msg530
+    assert down530 is True
+
+    msg401, down401 = app_module._format_upstream_error(401, '{"error":"Unauthorized"}')
+    assert "Token" in msg401
+    assert down401 is True
+
+    msg400, down400 = app_module._format_upstream_error(400, '{"error":"model not found"}')
+    assert msg400 == "model not found"
+    assert down400 is False

@@ -69,6 +69,58 @@ class ChatPayload(BaseModel):
     document_ids: list[int] | None = None
 
 
+def _format_upstream_error(
+    status_code: int, raw_body: str, content_type: str = ""
+) -> tuple[str, bool]:
+    """Turn upstream HTTP/Cloudflare/Ollama errors into a clean user-facing message."""
+    if status_code in (401, 403):
+        return (
+            "Authentification refusée : vérifiez le Token secret dans les paramètres du tunnel.",
+            True,
+        )
+    if status_code == 404:
+        return (
+            "Modèle ou route introuvable sur le serveur distant (vérifiez le modèle sélectionné).",
+            False,
+        )
+    if status_code in (504, 524):
+        return (
+            (
+                f"Délai dépassé (HTTP {status_code}) : le serveur distant met trop de temps à répondre "
+                "(le modèle charge peut-être encore en VRAM). Réessayez dans quelques secondes."
+            ),
+            False,
+        )
+    if status_code in (502, 503, 520, 521, 522, 523, 525, 526, 530):
+        return (
+            f"Tunnel indisponible (HTTP {status_code}) : vérifiez que votre session Kaggle/Colab et le tunnel sont actifs.",
+            True,
+        )
+
+    # Try extracting JSON error message from Ollama/FastAPI
+    try:
+        parsed = json.loads(raw_body)
+        if isinstance(parsed, dict):
+            detail = parsed.get("error") or parsed.get("detail")
+            if detail:
+                return (str(detail).strip()[:300], False)
+    except (ValueError, TypeError):
+        pass
+
+    lowered = raw_body.lstrip().lower()
+    is_html = (
+        "text/html" in content_type.lower()
+        or lowered.startswith(("<!doctype", "<html"))
+        or "<head>" in lowered
+    )
+    if is_html or not raw_body.strip():
+        return (
+            f"Erreur du serveur distant (HTTP {status_code}). Réessayez ou vérifiez votre tunnel.",
+            status_code >= 500,
+        )
+    return (f"Erreur modèle (HTTP {status_code}) : {raw_body.strip()[:260]}", False)
+
+
 def _ollama_headers(token: str) -> dict[str, str]:
     headers: dict[str, str] = {"Content-Type": "application/json"}
     if token:
@@ -349,7 +401,7 @@ async def chat(payload: ChatPayload) -> StreamingResponse:
             hits = db.search_chunks(
                 q_vec,
                 payload.document_ids or None,
-                limit=5,
+                limit=12,
                 min_score=RAG_MIN_SCORE,
             )
             if hits:
@@ -365,44 +417,60 @@ async def chat(payload: ChatPayload) -> StreamingResponse:
                 history.insert(-1, {"role": "system", "content": rag_msg})
         except HTTPException:
             pass
-    ollama_body = {
+    ollama_body: dict[str, Any] = {
         "model": payload.model,
         "messages": history,
-        "think": payload.think,
         "stream": True,
         "options": {"num_ctx": payload.num_ctx},
     }
+    lower_model = payload.model.lower()
+    if payload.think or any(k in lower_model for k in ("qwen3", "r1", "qwq", "gpt-oss")):
+        ollama_body["think"] = payload.think
+
+    async def _stream_ollama(client: httpx.AsyncClient, body: dict[str, Any]):
+        async with client.stream(
+            "POST",
+            f"{settings['ollama_url']}/api/chat",
+            headers=_ollama_headers(settings["bearer_token"]),
+            json=body,
+        ) as resp:
+            if resp.status_code != 200:
+                raw_err = (await resp.aread()).decode("utf-8", errors="replace")
+                if resp.status_code == 400 and "does not support thinking" in raw_err and "think" in body:
+                    yield {"_retry_no_think": True}
+                    return
+                msg, tunnel_down = _format_upstream_error(
+                    resp.status_code,
+                    raw_err,
+                    resp.headers.get("content-type", ""),
+                )
+                yield {"error": msg, "tunnel_down": tunnel_down}
+                return
+
+            async for line in resp.aiter_lines():
+                if not line.strip():
+                    continue
+                try:
+                    data = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if "error" in data and "does not support thinking" in str(data["error"]) and "think" in body:
+                    yield {"_retry_no_think": True}
+                    return
+                yield data
 
     async def event_stream():
         assistant_chunks: list[str] = []
         tok_per_sec: float | None = None
         yield json.dumps({"user_message_id": user_msg["id"]}) + "\n"
         try:
-            async with (
-                httpx.AsyncClient(timeout=None) as client,
-                client.stream(
-                    "POST",
-                    f"{settings['ollama_url']}/api/chat",
-                    headers=_ollama_headers(settings["bearer_token"]),
-                    json=ollama_body,
-                ) as resp,
-            ):
-                if resp.status_code != 200:
-                    if resp.status_code in (502, 503, 504, 530):
-                        msg = "Tunnel indisponible : vérifiez que votre session Kaggle et le tunnel sont actifs."
-                    else:
-                        msg = f"Tunnel indisponible (HTTP {resp.status_code})."
-                    yield json.dumps({"error": msg, "tunnel_down": True}) + "\n"
-                    return
-
-                async for line in resp.aiter_lines():
-                    if not line.strip():
-                        continue
-                    try:
-                        data = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-
+            async with httpx.AsyncClient(timeout=None) as client:
+                body_to_send = dict(ollama_body)
+                retry_needed = False
+                async for data in _stream_ollama(client, body_to_send):
+                    if data.get("_retry_no_think"):
+                        retry_needed = True
+                        break
                     content = data.get("message", {}).get("content", "")
                     if content:
                         assistant_chunks.append(content)
@@ -410,11 +478,32 @@ async def chat(payload: ChatPayload) -> StreamingResponse:
                         tok_per_sec = round(
                             data["eval_count"] / (data["eval_duration"] / 1e9), 1
                         )
-                    yield line + "\n"
+                    yield json.dumps(data) + "\n"
+
+                if retry_needed:
+                    body_to_send.pop("think", None)
+                    async for data in _stream_ollama(client, body_to_send):
+                        if data.get("_retry_no_think"):
+                            continue
+                        content = data.get("message", {}).get("content", "")
+                        if content:
+                            assistant_chunks.append(content)
+                        if data.get("done") and data.get("eval_count") and data.get("eval_duration"):
+                            tok_per_sec = round(
+                                data["eval_count"] / (data["eval_duration"] / 1e9), 1
+                            )
+                        yield json.dumps(data) + "\n"
+        except httpx.TimeoutException:
+            yield json.dumps(
+                {
+                    "error": "Délai de connexion dépassé : le serveur distant met trop de temps à répondre.",
+                    "tunnel_down": False,
+                }
+            ) + "\n"
         except httpx.HTTPError:
             yield json.dumps(
                 {
-                    "error": "Tunnel indisponible : impossible de joindre le serveur Kaggle.",
+                    "error": "Tunnel indisponible : impossible de joindre le serveur distant.",
                     "tunnel_down": True,
                 }
             ) + "\n"
