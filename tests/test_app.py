@@ -160,3 +160,15 @@ def test_activate_backend_returns_404_when_missing() -> None:
         client = TestClient(app_module.app)
         resp = client.post("/api/backends/999/activate")
     assert resp.status_code == 404
+
+
+def test_landing_and_workspace_routes_render_html() -> None:
+    with patch.object(db_module, "init_db"):
+        client = TestClient(app_module.app)
+        landing_resp = client.get("/")
+        workspace_resp = client.get("/workspace")
+    assert landing_resp.status_code == 200
+    assert "Vos LLM open-source." in landing_resp.text
+    assert "/workspace" in landing_resp.text
+    assert workspace_resp.status_code == 200
+    assert "backendPillBtn" in workspace_resp.text

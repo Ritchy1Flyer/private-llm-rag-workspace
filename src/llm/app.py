@@ -160,7 +160,16 @@ def _ollama_headers(token: str) -> dict[str, str]:
 
 
 @app.get("/", response_class=HTMLResponse)
-async def index() -> HTMLResponse:
+async def landing() -> HTMLResponse:
+    landing_path = STATIC_DIR / "landing.html"
+    if landing_path.exists():
+        return HTMLResponse(landing_path.read_text(encoding="utf-8"))
+    return HTMLResponse((STATIC_DIR / "index.html").read_text(encoding="utf-8"))
+
+
+@app.get("/workspace", response_class=HTMLResponse)
+@app.get("/chat", response_class=HTMLResponse)
+async def workspace() -> HTMLResponse:
     html_path = STATIC_DIR / "index.html"
     return HTMLResponse(html_path.read_text(encoding="utf-8"))
 
