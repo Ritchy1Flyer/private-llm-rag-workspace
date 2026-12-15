@@ -17,6 +17,16 @@ services:
       timeout: 5s
       retries: 5
 
+  ollama:
+    image: ollama/ollama:latest
+    container_name: llm-ollama
+    profiles: ["local-llm"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ./data/ollama:/root/.ollama
+
   app:
     build: .
     container_name: llm-app
@@ -24,13 +34,13 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql://llm_user:change_me_local_dev@postgres:5432/llm_chat}
+      LOCAL_OLLAMA_URL: ${LOCAL_OLLAMA_URL:-http://host.docker.internal:11434}
       MAX_PDF_SIZE_MB: ${MAX_PDF_SIZE_MB:-20}
       RAG_MIN_SCORE: ${RAG_MIN_SCORE:-0.35}
       DEFAULT_LLM_MODEL: ${DEFAULT_LLM_MODEL:-qwen3:14b}
-    volumes:
-      - ./src/llm:/usr/local/lib/python3.13/site-packages/llm:ro
-      - ./static:/app/static:ro
     ports:
       - "127.0.0.1:8787:8787"

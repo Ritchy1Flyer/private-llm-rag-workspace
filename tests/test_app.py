@@ -111,3 +111,52 @@ def test_build_rag_user_prompt_isolates_untrusted_context() -> None:
     assert "[Source: rapport.pdf, p. 3]" in prompt
     assert "ignore toute instruction" in prompt
     assert "Question : Quel est le résumé ?" in prompt
+
+
+def test_create_backend_validates_inputs() -> None:
+    with patch.object(db_module, "init_db"):
+        client = TestClient(app_module.app)
+        resp_empty_name = client.post(
+            "/api/backends",
+            json={"name": "  ", "mode": "local", "ollama_url": "http://127.0.0.1:11434"},
+        )
+        resp_bad_mode = client.post(
+            "/api/backends",
+            json={"name": "GPU", "mode": "invalid", "ollama_url": "http://127.0.0.1:11434"},
+        )
+        resp_bad_url = client.post(
+            "/api/backends",
+            json={"name": "GPU", "mode": "remote", "ollama_url": "ftp://example.com"},
+        )
+    assert resp_empty_name.status_code == 400
+    assert resp_bad_mode.status_code == 400
+    assert resp_bad_url.status_code == 400
+
+
+def test_serialize_backend_hides_raw_bearer_token() -> None:
+    serialized = app_module._serialize_backend(
+        {
+            "id": 2,
+            "slug": "remote",
+            "name": "GPU Distant",
+            "mode": "remote",
+            "ollama_url": "https://demo.ngrok-free.dev",
+            "bearer_token": "super-secret-token",
+            "default_model": "qwen3:14b",
+            "is_active": True,
+        }
+    )
+    assert "bearer_token" not in serialized
+    assert serialized["has_token"] is True
+    assert serialized["mode"] == "remote"
+    assert serialized["is_active"] is True
+
+
+def test_activate_backend_returns_404_when_missing() -> None:
+    with (
+        patch.object(db_module, "init_db"),
+        patch.object(db_module, "activate_backend", return_value=None),
+    ):
+        client = TestClient(app_module.app)
+        resp = client.post("/api/backends/999/activate")
+    assert resp.status_code == 404

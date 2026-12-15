@@ -39,6 +39,37 @@ class SettingsPayload(BaseModel):
     default_model: str = db.DEFAULT_MODEL
 
 
+class BackendPayload(BaseModel):
+    name: str
+    mode: str = "remote"
+    ollama_url: str = ""
+    bearer_token: str = ""
+    default_model: str = db.DEFAULT_MODEL
+
+
+def _serialize_backend(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "slug": row.get("slug"),
+        "name": row["name"],
+        "mode": row["mode"],
+        "ollama_url": row["ollama_url"],
+        "has_token": bool(row.get("bearer_token")),
+        "default_model": row["default_model"],
+        "is_active": bool(row.get("is_active")),
+    }
+
+
+def _validate_backend_url(url: str) -> str:
+    clean = url.strip().rstrip("/")
+    if clean and not clean.startswith(("http://", "https://")):
+        raise HTTPException(
+            status_code=400,
+            detail="L'URL du backend doit commencer par http:// ou https://.",
+        )
+    return clean
+
+
 class ProfilePayload(BaseModel):
     name: str
     system_prompt: str = ""
@@ -138,22 +169,101 @@ async def index() -> HTMLResponse:
 async def health() -> dict[str, Any]:
     settings = db.get_settings()
     ollama_ok = False
-    try:
-        async with httpx.AsyncClient(timeout=4.0) as client:
-            r = await client.get(
-                f"{settings['ollama_url']}/api/tags",
-                headers=_ollama_headers(settings["bearer_token"]),
-            )
-            ollama_ok = r.status_code == 200
-    except httpx.HTTPError:
-        ollama_ok = False
-    return {"db": "ok", "ollama": ollama_ok, "ollama_url": settings["ollama_url"]}
+    if settings.get("ollama_url"):
+        try:
+            async with httpx.AsyncClient(timeout=4.0) as client:
+                r = await client.get(
+                    f"{settings['ollama_url']}/api/tags",
+                    headers=_ollama_headers(settings["bearer_token"]),
+                )
+                ollama_ok = r.status_code == 200
+        except httpx.HTTPError:
+            ollama_ok = False
+    return {
+        "db": "ok",
+        "ollama": ollama_ok,
+        "ollama_url": settings["ollama_url"],
+        "backend_id": settings.get("backend_id"),
+        "backend_name": settings.get("backend_name", "Ollama"),
+        "backend_mode": settings.get("backend_mode", "local"),
+    }
+
+
+@app.get("/api/backends")
+async def get_backends() -> list[dict[str, Any]]:
+    return [_serialize_backend(b) for b in db.list_backends()]
+
+
+@app.post("/api/backends")
+async def create_backend(payload: BackendPayload) -> dict[str, Any]:
+    if not payload.name.strip():
+        raise HTTPException(status_code=400, detail="Nom du backend requis.")
+    if payload.mode not in ("local", "remote"):
+        raise HTTPException(status_code=400, detail="Mode invalide (local ou remote).")
+    clean_url = _validate_backend_url(payload.ollama_url)
+    created = db.create_backend(
+        payload.name,
+        payload.mode,
+        clean_url,
+        payload.bearer_token,
+        payload.default_model,
+    )
+    return _serialize_backend(created)
+
+
+@app.put("/api/backends/{backend_id}")
+async def update_backend(backend_id: int, payload: BackendPayload) -> dict[str, Any]:
+    if not payload.name.strip():
+        raise HTTPException(status_code=400, detail="Nom du backend requis.")
+    if payload.mode not in ("local", "remote"):
+        raise HTTPException(status_code=400, detail="Mode invalide (local ou remote).")
+    existing = db.get_backend(backend_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Backend introuvable.")
+    clean_url = _validate_backend_url(payload.ollama_url)
+    token = (
+        payload.bearer_token
+        if payload.bearer_token != "__KEEP__"
+        else existing["bearer_token"]
+    )
+    updated = db.update_backend(
+        backend_id,
+        payload.name,
+        payload.mode,
+        clean_url,
+        token,
+        payload.default_model,
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Backend introuvable.")
+    return _serialize_backend(updated)
+
+
+@app.post("/api/backends/{backend_id}/activate")
+async def activate_backend(backend_id: int) -> dict[str, Any]:
+    activated = db.activate_backend(backend_id)
+    if not activated:
+        raise HTTPException(status_code=404, detail="Backend introuvable.")
+    return _serialize_backend(activated)
+
+
+@app.delete("/api/backends/{backend_id}")
+async def delete_backend(backend_id: int) -> dict[str, bool]:
+    if not db.delete_backend(backend_id):
+        raise HTTPException(
+            status_code=400,
+            detail="Impossible de supprimer ce backend (introuvable ou dernier backend actif).",
+        )
+    return {"deleted": True}
 
 
 @app.get("/api/settings")
 async def get_settings() -> dict[str, Any]:
     s = db.get_settings()
     return {
+        "backend_id": s.get("backend_id"),
+        "backend_name": s.get("backend_name", "Ollama"),
+        "backend_mode": s.get("backend_mode", "local"),
         "ollama_url": s["ollama_url"],
         "has_token": bool(s["bearer_token"]),
         "default_model": s["default_model"],
@@ -162,10 +272,14 @@ async def get_settings() -> dict[str, Any]:
 
 @app.put("/api/settings")
 async def put_settings(payload: SettingsPayload) -> dict[str, Any]:
+    clean_url = _validate_backend_url(payload.ollama_url)
     current = db.get_settings()
     token = payload.bearer_token if payload.bearer_token != "__KEEP__" else current["bearer_token"]
-    updated = db.update_settings(payload.ollama_url, token, payload.default_model)
+    updated = db.update_settings(clean_url, token, payload.default_model)
     return {
+        "backend_id": updated.get("backend_id"),
+        "backend_name": updated.get("backend_name", "Ollama"),
+        "backend_mode": updated.get("backend_mode", "local"),
         "ollama_url": updated["ollama_url"],
         "has_token": bool(updated["bearer_token"]),
         "default_model": updated["default_model"],
@@ -175,6 +289,15 @@ async def put_settings(payload: SettingsPayload) -> dict[str, Any]:
 @app.get("/api/models")
 async def list_models() -> dict[str, Any]:
     settings = db.get_settings()
+    if not settings.get("ollama_url"):
+        return {
+            "online": False,
+            "models": [settings["default_model"]],
+            "backend_id": settings.get("backend_id"),
+            "backend_name": settings.get("backend_name", "Ollama"),
+            "backend_mode": settings.get("backend_mode", "local"),
+            "error": "URL du backend non configurée.",
+        }
     try:
         async with httpx.AsyncClient(timeout=8.0) as client:
             r = await client.get(
@@ -184,9 +307,22 @@ async def list_models() -> dict[str, Any]:
             r.raise_for_status()
             data = r.json()
             names = [m["name"] for m in data.get("models", []) if m.get("name")]
-            return {"online": True, "models": names or [settings["default_model"]]}
+            return {
+                "online": True,
+                "models": names or [settings["default_model"]],
+                "backend_id": settings.get("backend_id"),
+                "backend_name": settings.get("backend_name", "Ollama"),
+                "backend_mode": settings.get("backend_mode", "local"),
+            }
     except (httpx.HTTPError, ValueError) as exc:
-        return {"online": False, "models": [settings["default_model"]], "error": str(exc)}
+        return {
+            "online": False,
+            "models": [settings["default_model"]],
+            "backend_id": settings.get("backend_id"),
+            "backend_name": settings.get("backend_name", "Ollama"),
+            "backend_mode": settings.get("backend_mode", "local"),
+            "error": str(exc),
+        }
 
 
 @app.get("/api/profiles")

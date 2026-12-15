@@ -43,8 +43,9 @@ Le schéma source modifiable est disponible dans [`architecture/architecture.exc
 
 ## 3. Fonctionnalités principales
 
+* **Bascule Local / Distant en 1 clic** : gestion multi-backends (`/api/backends`) directement depuis la barre supérieure pour alterner entre **Ollama Local** (données 100 % sur la machine, via hôte ou profil Docker `--profile local-llm`) et un **backend GPU distant** (tunnel Ngrok ou serveur GPU interne).
 * **Souveraineté des données (100 % local)** : historique des échanges, métriques (`tok/s`), profils système et vecteurs RAG stockés dans PostgreSQL (`./data/postgres`).
-* **RAG documentaire sur PDF (`pgvector`)** : import sécurisé de PDF (validation `%PDF-` et taille maximale configurable), découpage en blocs (~800 caractères, recouvrement 120), recherche cosinus Top-12 filtrée par seuil minimal de pertinence (`RAG_MIN_SCORE`, défaut `0.35`) avec citation du fichier et de la page.
+* **RAG documentaire sur PDF (`pgvector`)** : import sécurisé de PDF (validation `%PDF-` et taille maximale configurable), découpage en blocs (~800 caractères, recouvrement 120), recherche cosinus Top-12 filtrée par seuil minimal de pertinence (`RAG_MIN_SCORE`, défaut `0.35`), isolation du contexte contre l'injection de prompt indirecte et citation du fichier et de la page.
 * **Profils et prompts système** : gestion complète de profils métier (`Général`, `Cybersécurité & Python`, `Python Backend & Data`, profils personnalisés).
 * **Contrôle temps réel** : streaming NDJSON, compteur `tok/s`, mode raisonnement (`Thinking: OFF / ON`), arrêt de génération (`Stop`), renvoi, suppression, coloration syntaxique et gestion des erreurs de tunnel.
 * **Sécurité & DevSecOps** : image Docker non-root avec `HEALTHCHECK`, configuration par variables d'environnement (`.env.example`), tests automatisés `pytest` et pipeline CI GitHub Actions (`ruff` + `pytest`).
@@ -68,21 +69,23 @@ Modifiez `POSTGRES_PASSWORD` et `DATABASE_URL` dans `.env` avant le lancement.
 
 ### Étape 2 : Lancer la stack locale avec Docker Compose
 ```bash
+# Mode standard (connexion à un Ollama sur votre machine ou à un GPU distant)
 docker compose up -d --build
+
+# Ou inclure un conteneur Ollama local directement dans Docker Compose
+docker compose --profile local-llm up -d --build
 ```
 * `llm-postgres` (`pgvector/pgvector:pg16`) écoute sur `127.0.0.1:5432` et persiste les données dans `./data/postgres`.
-* `llm-app` (FastAPI + UI) écoute sur **`http://127.0.0.1:8787`**.
+* `llm-app` (FastAPI + UI) écoute sur **`http://127.0.0.1:8787`** (avec `host.docker.internal` configuré pour joindre un Ollama installé sur l'hôte).
 
 *(Alternative sans conteneur pour le backend Python : `uv sync && uv run llm`.)*
 
-### Étape 3 : Démarrer le backend GPU distant (optionnel)
-1. Importez le notebook dans [`notebooks/`](./notebooks/) sur Kaggle (**Accelerator : `GPU T4 x2`**, **Internet : `ON`**) ou utilisez votre notebook Colab (`GPU T4`).
-2. Renseignez votre **Authtoken Ngrok** (`NGROK_TOKEN`, via les Secrets Kaggle/Colab ou directement dans la cellule) puis exécutez la cellule pour démarrer Ollama, le relais FastAPI sécurisé par token Bearer et le tunnel **Ngrok**.
-3. Copiez l'**URL** (`https://....ngrok-free.dev`) et le **Token secret**.
-
-### Étape 4 : Connecter l'application locale
-1. Ouvrez **`http://127.0.0.1:8787`** puis cliquez sur **Configurer tunnel Kaggle**.
-2. Collez l'**URL** et le **Token secret**, puis cliquez sur **Enregistrer & Tester**.
+### Étape 3 : Choisir le backend (Local ou GPU Distant)
+* **Mode 100 % local :** sélectionnez **Ollama Local** dans le sélecteur de la barre supérieure (`http://host.docker.internal:11434` depuis Docker, `http://ollama:11434` avec `--profile local-llm`, ou `http://127.0.0.1:11434` hors Docker).
+* **Mode GPU distant (Kaggle / Colab) :**
+  1. Importez le notebook dans [`notebooks/`](./notebooks/) sur Kaggle (**Accelerator : `GPU T4 x2`**, **Internet : `ON`**) ou Colab (`GPU T4`).
+  2. Renseignez votre **Authtoken Ngrok** (`NGROK_TOKEN`) puis exécutez la cellule pour démarrer Ollama, le relais FastAPI sécurisé par token Bearer et le tunnel **Ngrok**.
+  3. Dans l'interface (`http://127.0.0.1:8787`), ouvrez **Backends LLM**, sélectionnez **GPU Distant (Tunnel)**, collez l'**URL** (`https://....ngrok-free.dev`) et le **Token secret**, puis cliquez sur **Enregistrer & Activer**.
 
 ---
 

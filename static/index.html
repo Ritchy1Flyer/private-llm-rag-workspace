@@ -1683,6 +1683,15 @@
         </button>
 
         <div class="popover-anchor">
+          <button id="backendPillBtn" class="control-pill" onclick="toggleDropdown('backendPopover', event)" title="Basculer entre Ollama local et un backend GPU distant">
+            <i id="backendPillIcon" data-lucide="laptop" style="width:14px;height:14px"></i>
+            <span id="backendPillLabel" class="control-label">Ollama Local</span>
+            <i data-lucide="chevron-down" style="width:13px;height:13px"></i>
+          </button>
+          <div id="backendPopover" class="popover"></div>
+        </div>
+
+        <div class="popover-anchor">
           <button id="modelPillBtn" class="control-pill" onclick="toggleDropdown('modelPopover', event)">
             <i data-lucide="bot" style="width:14px;height:14px"></i>
             <span id="modelPillLabel" class="control-label">Modèle</span>
@@ -1739,26 +1748,42 @@
   <div id="settingsModal" class="modal-backdrop" onclick="if(event.target===this)closeModal('settingsModal')">
     <div class="modal">
       <div class="modal-head">
-        <h2>Connexion au backend GPU</h2>
+        <h2>Backends LLM (Local &amp; Distant)</h2>
         <button class="icon-btn" onclick="closeModal('settingsModal')">
           <i data-lucide="x" style="width:16px;height:16px"></i>
         </button>
       </div>
+      <div id="backendChips" class="profile-chips"></div>
       <div class="field">
-        <label>URL Ollama (local ou tunnel Ngrok)</label>
-        <input id="cfgUrl" placeholder="https://xxxx.ngrok-free.dev ou http://127.0.0.1:11434" />
+        <label>Nom du backend</label>
+        <input id="cfgName" placeholder="Ex : Ollama Local ou Serveur GPU Équipe" />
       </div>
       <div class="field">
-        <label>Token secret Bearer (optionnel)</label>
-        <input id="cfgToken" type="password" placeholder="Laissez vide si non protégé" />
+        <label>Mode d'exécution</label>
+        <select id="cfgMode" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13.5px">
+          <option value="local">Local (100 % sur votre machine / Docker)</option>
+          <option value="remote">Distant (Tunnel Ngrok ou serveur GPU privé)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>URL Ollama (local ou distant)</label>
+        <input id="cfgUrl" placeholder="http://127.0.0.1:11434 ou https://xxxx.ngrok-free.dev" />
+      </div>
+      <div class="field">
+        <label>Token secret Bearer (optionnel, pour backend distant)</label>
+        <input id="cfgToken" type="password" placeholder="Laissez vide pour Ollama local" />
       </div>
       <div class="field">
         <label>Modèle par défaut</label>
-        <input id="cfgModel" placeholder="hf.co/mradermacher/DeepHat-V1-7B-GGUF:Q4_K_M" />
+        <input id="cfgModel" placeholder="qwen3:14b" />
       </div>
-      <div class="row-end" style="margin-top:4px">
-        <button class="btn-ghost" onclick="closeModal('settingsModal')">Annuler</button>
-        <button class="btn-primary" onclick="saveSettings()">Enregistrer &amp; Tester</button>
+      <div id="backendError" style="font-size:12.5px;color:var(--danger);min-height:16px"></div>
+      <div class="row-end" style="margin-top:4px;justify-content:space-between">
+        <button id="deleteBackendBtn" class="btn-ghost" style="color:var(--danger);display:none" onclick="deleteEditingBackend()">Supprimer</button>
+        <div style="display:flex;gap:8px;margin-left:auto">
+          <button class="btn-ghost" onclick="closeModal('settingsModal')">Annuler</button>
+          <button class="btn-primary" onclick="saveSettings()">Enregistrer &amp; Activer</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1837,6 +1862,9 @@
     let selectedDocIds = new Set();
     let conversations = [];
     let profiles = [];
+    let backends = [];
+    let activeBackendId = null;
+    let editingBackendId = null;
     let selectedProfileId = null;
     let editingProfileId = null;
     let currentId = null;
@@ -2060,8 +2088,55 @@
       }
     }
 
+    function renderBackendPopover() {
+      const pop = document.getElementById("backendPopover");
+      if (!pop) return;
+      pop.innerHTML =
+        backends
+          .map(
+            (b) => `
+            <button class="pop-item" onclick="switchBackend(${b.id})">
+              <div class="pop-item-main">
+                <div class="pop-item-title">${escapeHtml(b.name)}</div>
+                <div class="pop-item-sub">${b.mode === "local" ? "Local" : "Distant"} · ${escapeHtml(b.ollama_url || "Non configuré")}</div>
+              </div>
+              ${b.is_active ? '<span style="color:var(--accent);font-weight:700">✓</span>' : ""}
+            </button>`
+          )
+          .join("") +
+        `<div class="pop-sep"></div>
+         <button class="pop-item" onclick="closeAllPopovers();openSettings()">
+           <div class="pop-item-title" style="color:var(--accent)">+ Configurer les backends…</div>
+         </button>`;
+    }
+
+    function updateBackendPillUi() {
+      const active = backends.find((b) => b.is_active) || backends[0];
+      const lbl = document.getElementById("backendPillLabel");
+      const btn = document.getElementById("backendPillBtn");
+      if (lbl && active) {
+        lbl.textContent = active.name;
+      }
+      if (btn && active) {
+        btn.classList.toggle("active", active.mode === "local");
+      }
+      renderBackendPopover();
+    }
+
+    async function switchBackend(backendId) {
+      closeAllPopovers();
+      const target = backends.find((b) => b.id === backendId);
+      if (target && !target.ollama_url) {
+        await openSettings(backendId);
+        return;
+      }
+      await fetch(`/api/backends/${backendId}/activate`, { method: "POST" });
+      selectedModel = "";
+      await refreshAllStatus();
+    }
+
     /* Monitoring (Real Backend Data Only) */
-    function setOnlineUi(online, ollamaUrl, dbOk) {
+    function setOnlineUi(online, ollamaUrl, dbOk, backendMode, backendName) {
       const dot = document.getElementById("monitorDot");
       const badge = document.getElementById("monitorBadge");
       const title = document.getElementById("monitorTitle");
@@ -2071,7 +2146,12 @@
       dot.classList.toggle("online", online);
       badge.classList.toggle("online", online);
       badge.textContent = online ? "En ligne" : "Hors ligne";
-      title.textContent = online ? "GPU connecté" : "Tunnel hors ligne";
+      const isLocal = backendMode === "local";
+      if (online) {
+        title.textContent = isLocal ? "Ollama local connecté" : (backendName || "GPU distant connecté");
+      } else {
+        title.textContent = isLocal ? "Ollama local hors ligne" : "Backend distant hors ligne";
+      }
 
       if (ollamaUrl) {
         try {
@@ -2081,6 +2161,8 @@
         } catch {
           hostEl.textContent = ollamaUrl;
         }
+      } else {
+        hostEl.textContent = isLocal ? "127.0.0.1:11434" : "URL distante non configurée";
       }
       if (dbOk !== undefined) {
         dbEl.textContent = dbOk ? "Connecté" : "Erreur";
@@ -2096,10 +2178,16 @@
     }
 
     async function refreshAllStatus() {
-      const [healthRes, modelsRes] = await Promise.all([
+      const [backendsRes, healthRes, modelsRes] = await Promise.all([
+        fetch("/api/backends").then((r) => r.json()).catch(() => []),
         fetch("/api/health").then((r) => r.json()).catch(() => ({ db: "error", ollama: false, ollama_url: "" })),
         fetch("/api/models").then((r) => r.json()).catch(() => ({ online: false, models: [] })),
       ]);
+
+      backends = Array.isArray(backendsRes) ? backendsRes : [];
+      const active = backends.find((b) => b.is_active) || backends[0];
+      activeBackendId = active ? active.id : null;
+      updateBackendPillUi();
 
       models = modelsRes.models || [];
       if (!selectedModel || !models.includes(selectedModel)) {
@@ -2110,7 +2198,13 @@
       renderModelPopover();
 
       const online = Boolean(modelsRes.online || healthRes.ollama);
-      setOnlineUi(online, healthRes.ollama_url, healthRes.db === "ok");
+      setOnlineUi(
+        online,
+        healthRes.ollama_url,
+        healthRes.db === "ok",
+        healthRes.backend_mode || active?.mode,
+        healthRes.backend_name || active?.name
+      );
     }
 
     /* Conversations */
@@ -2700,28 +2794,88 @@
       }
     }
 
-    /* Settings Modal */
-    async function openSettings() {
+    /* Settings / Backends Modal */
+    function renderBackendChips() {
+      const el = document.getElementById("backendChips");
+      if (!el) return;
+      el.innerHTML =
+        backends
+          .map(
+            (b) =>
+              `<button class="profile-chip ${b.id === editingBackendId ? "active" : ""}" onclick="editBackend(${b.id})">${escapeHtml(b.name)}${b.is_active ? " ●" : ""}</button>`
+          )
+          .join("") +
+        `<button class="profile-chip ${editingBackendId === null ? "active" : ""}" onclick="editBackend(null)">+ Nouveau</button>`;
+    }
+
+    function editBackend(id) {
+      editingBackendId = id;
+      const errEl = document.getElementById("backendError");
+      if (errEl) errEl.textContent = "";
+      const b = backends.find((x) => x.id === id);
+      if (b) {
+        document.getElementById("cfgName").value = b.name || "";
+        document.getElementById("cfgMode").value = b.mode || "remote";
+        document.getElementById("cfgUrl").value = b.ollama_url || "";
+        document.getElementById("cfgToken").value = b.has_token ? "__KEEP__" : "";
+        document.getElementById("cfgModel").value = b.default_model || "";
+        document.getElementById("deleteBackendBtn").style.display =
+          backends.length > 1 && !b.slug ? "inline-flex" : "none";
+      } else {
+        document.getElementById("cfgName").value = "";
+        document.getElementById("cfgMode").value = "remote";
+        document.getElementById("cfgUrl").value = "";
+        document.getElementById("cfgToken").value = "";
+        document.getElementById("cfgModel").value = "qwen3:14b";
+        document.getElementById("deleteBackendBtn").style.display = "none";
+      }
+      renderBackendChips();
+    }
+
+    async function openSettings(focusBackendId = null) {
       closeMobileSidebar();
-      const s = await fetch("/api/settings").then((r) => r.json());
-      document.getElementById("cfgUrl").value = s.ollama_url || "";
-      document.getElementById("cfgToken").value = s.has_token ? "__KEEP__" : "";
-      document.getElementById("cfgModel").value = s.default_model || "";
+      backends = await fetch("/api/backends").then((r) => r.json()).catch(() => []);
+      const targetId = focusBackendId || activeBackendId || backends[0]?.id || null;
+      editBackend(targetId);
       document.getElementById("settingsModal").classList.add("open");
     }
 
     async function saveSettings() {
-      await fetch("/api/settings", {
-        method: "PUT",
+      const errEl = document.getElementById("backendError");
+      if (errEl) errEl.textContent = "";
+      const payload = {
+        name: document.getElementById("cfgName").value.trim(),
+        mode: document.getElementById("cfgMode").value,
+        ollama_url: document.getElementById("cfgUrl").value.trim(),
+        bearer_token: document.getElementById("cfgToken").value,
+        default_model: document.getElementById("cfgModel").value.trim(),
+      };
+      const url = editingBackendId ? `/api/backends/${editingBackendId}` : "/api/backends";
+      const method = editingBackendId ? "PUT" : "POST";
+      const res = await fetch(url, {
+        method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ollama_url: document.getElementById("cfgUrl").value,
-          bearer_token: document.getElementById("cfgToken").value,
-          default_model: document.getElementById("cfgModel").value,
-        }),
+        body: JSON.stringify(payload),
       });
+      const data = await res.json();
+      if (!res.ok) {
+        if (errEl) errEl.textContent = data.detail || "Erreur lors de l'enregistrement.";
+        return;
+      }
+      await fetch(`/api/backends/${data.id}/activate`, { method: "POST" });
+      selectedModel = "";
       closeModal("settingsModal");
       await refreshAllStatus();
+    }
+
+    async function deleteEditingBackend() {
+      if (!editingBackendId) return;
+      const res = await fetch(`/api/backends/${editingBackendId}`, { method: "DELETE" });
+      if (res.ok) {
+        backends = await fetch("/api/backends").then((r) => r.json()).catch(() => []);
+        editBackend(backends[0]?.id || null);
+        await refreshAllStatus();
+      }
     }
 
     /* Profiles Modal */
