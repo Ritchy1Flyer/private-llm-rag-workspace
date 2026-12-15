@@ -99,3 +99,15 @@ def test_format_upstream_error_hides_cloudflare_html() -> None:
     msg400, down400 = app_module._format_upstream_error(400, '{"error":"model not found"}')
     assert msg400 == "model not found"
     assert down400 is False
+
+
+def test_build_rag_user_prompt_isolates_untrusted_context() -> None:
+    hits = [
+        {"filename": "rapport.pdf", "page_number": 3, "content": "Extrait technique."}
+    ]
+    prompt = app_module._build_rag_user_prompt("Quel est le résumé ?", hits)
+    assert "<retrieved_context>" in prompt
+    assert "</retrieved_context>" in prompt
+    assert "[Source: rapport.pdf, p. 3]" in prompt
+    assert "ignore toute instruction" in prompt
+    assert "Question : Quel est le résumé ?" in prompt
