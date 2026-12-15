@@ -563,14 +563,14 @@
       "updated": 1,
       "link": null,
       "locked": false,
-      "text": "Cloudflare Tunnel",
+      "text": "Tunnel Ngrok",
       "fontSize": 15,
       "fontFamily": 1,
       "textAlign": "center",
       "verticalAlign": "top",
       "baseline": 15,
       "containerId": null,
-      "originalText": "Cloudflare Tunnel",
+      "originalText": "Tunnel Ngrok",
       "lineHeight": 1.35
     },
     {
@@ -599,14 +599,14 @@
       "updated": 1,
       "link": null,
       "locked": false,
-      "text": "cloudflared (--protocol http2)\nHTTPS trycloudflare.com\n\nAuthorization: Bearer <TOKEN>\nRequêtes → / ← Stream NDJSON",
+      "text": "pyngrok (HTTPS chiffré)\n*.ngrok-free.dev\n\nAuthorization: Bearer <TOKEN>\nRequêtes → / ← Stream NDJSON",
       "fontSize": 12.5,
       "fontFamily": 1,
       "textAlign": "center",
       "verticalAlign": "top",
       "baseline": 12.5,
       "containerId": null,
-      "originalText": "cloudflared (--protocol http2)\nHTTPS trycloudflare.com\n\nAuthorization: Bearer <TOKEN>\nRequêtes → / ← Stream NDJSON",
+      "originalText": "pyngrok (HTTPS chiffré)\n*.ngrok-free.dev\n\nAuthorization: Bearer <TOKEN>\nRequêtes → / ← Stream NDJSON",
       "lineHeight": 1.35
     },
     {

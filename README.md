@@ -16,12 +16,12 @@ Le schéma source modifiable est disponible dans [`architecture/architecture.exc
    ├── Backend FastAPI (src/llm/app.py)
    └── PostgreSQL + pgvector (Docker: pgvector/pgvector:pg16 -> ./data/postgres)
           │
-          │  HTTPS Tunnel (cloudflared --protocol http2) + Token Bearer
+          │  HTTPS Tunnel (Ngrok / pyngrok) + Token Bearer
           ▼
-[Backend GPU Distant : 2× NVIDIA T4 (30 Go VRAM)]
+[Backend GPU Distant : Kaggle 2× T4 (30 Go VRAM) / Colab T4]
    ├── Relais FastAPI (:8787) : vérifie Authorization: Bearer <SECRET_TOKEN>
    └── Ollama (:11434)
-          ├── Modèles LLM open-weights (ex. Qwen3-14B, modèles spécialisés sécurité/code)
+          ├── Modèles LLM open-weights (Qwen3-14B-abliterated, LYNX-ALPHA, Qwen3.8-27B)
           └── bge-m3 (Embeddings multilingues 1024d pour le RAG local)
 ```
 
@@ -37,7 +37,7 @@ Le schéma source modifiable est disponible dans [`architecture/architecture.exc
 | **Backend local** | **FastAPI + Uvicorn + Psycopg 3** | Streaming asynchrone (`StreamingResponse` NDJSON), validation Pydantic, driver PostgreSQL moderne. |
 | **Frontend** | **HTML / CSS / JS Vanilla** | Zéro étape de build, chargement instantané, coloration syntaxique via `highlight.js`. |
 | **Extraction PDF** | **PyMuPDF (`pymupdf`)** | Extraction page par page avec conservation des numéros de page pour les citations RAG. |
-| **Tunnel & Sécurité** | **Cloudflared (`--protocol http2`) + Relais Bearer** | Tunnel HTTPS chiffré protégé par token aléatoire (`secrets.token_urlsafe` + `hmac.compare_digest`), conteneur non-root (`appuser`), validation stricte des PDF (`%PDF-`, limite 20 Mo). |
+| **Tunnel & Sécurité** | **Ngrok (`pyngrok`) + Relais Bearer** | Tunnel HTTPS chiffré sans nom de domaine requis (`*.ngrok-free.dev`), protégé par token aléatoire (`secrets.token_urlsafe` + `hmac.compare_digest`), conteneur non-root (`appuser`), validation stricte des PDF (`%PDF-`, limite 20 Mo). |
 
 ---
 
@@ -76,9 +76,9 @@ docker compose up -d --build
 *(Alternative sans conteneur pour le backend Python : `uv sync && uv run llm`.)*
 
 ### Étape 3 : Démarrer le backend GPU distant (optionnel)
-1. Importez le notebook dans [`notebooks/`](./notebooks/) sur Kaggle (**Accelerator : `GPU T4 x2`**, **Internet : `ON`**).
-2. Exécutez les cellules pour démarrer Ollama, le relais FastAPI sécurisé par token Bearer et le tunnel `cloudflared --protocol http2`.
-3. Copiez l'**URL** (`https://....trycloudflare.com`) et le **Token secret**.
+1. Importez le notebook dans [`notebooks/`](./notebooks/) sur Kaggle (**Accelerator : `GPU T4 x2`**, **Internet : `ON`**) ou utilisez votre notebook Colab (`GPU T4`).
+2. Renseignez votre **Authtoken Ngrok** (`NGROK_TOKEN`, via les Secrets Kaggle/Colab ou directement dans la cellule) puis exécutez la cellule pour démarrer Ollama, le relais FastAPI sécurisé par token Bearer et le tunnel **Ngrok**.
+3. Copiez l'**URL** (`https://....ngrok-free.dev`) et le **Token secret**.
 
 ### Étape 4 : Connecter l'application locale
 1. Ouvrez **`http://127.0.0.1:8787`** puis cliquez sur **Configurer tunnel Kaggle**.
